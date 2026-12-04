@@ -40,6 +40,7 @@ namespace ZeroDeskHost
         public const byte CTRL_SET_AUDIO = 0x02;   // byte enabled (0/1)
         public const byte CTRL_SCREEN_INFO = 0x03; // uint16 screenW, uint16 screenH, uint16 encW, uint16 encH
         public const byte CTRL_CURSOR_POS = 0x04;  // uint16 normX (0..65535), uint16 normY (0..65535) for zoom-follow-mouse!
+        public const byte CTRL_CLIPBOARD = 0x05;   // UTF-8 clipboard text payload (bidirectional sync Windows <-> Android!)
 
         public const int UDP_HEADER_SIZE = 16;
         public const int UDP_MAX_PAYLOAD = 1180; // safely below 1280 mobile/PPPoE MTU

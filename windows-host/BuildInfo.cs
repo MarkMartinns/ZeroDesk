@@ -5,13 +5,13 @@ using System.Reflection;
 [assembly: AssemblyProduct("ZeroDesk")]
 [assembly: AssemblyCompany("Mark Martins (@MarkMartinns)")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Mark Martins (@MarkMartinns)")]
-[assembly: AssemblyVersion("1.1.5.0")]
-[assembly: AssemblyFileVersion("1.1.5.0")]
+[assembly: AssemblyVersion("1.1.6.0")]
+[assembly: AssemblyFileVersion("1.1.6.0")]
 
 namespace ZeroDeskHost
 {
     public static class BuildInfo
     {
-        public const string Version = "1.1.5";
+        public const string Version = "1.1.6";
     }
 }

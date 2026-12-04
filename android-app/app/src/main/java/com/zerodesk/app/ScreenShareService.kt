@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -67,6 +69,21 @@ class ScreenShareService : Service() {
     }
 
     private lateinit var prefs: AppPrefs
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var clipboardManager: ClipboardManager? = null
+    @Volatile private var lastSyncedClipboard = ""
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        try {
+            val cm = clipboardManager ?: return@OnPrimaryClipChangedListener
+            val clip = cm.primaryClip ?: return@OnPrimaryClipChangedListener
+            if (clip.itemCount <= 0) return@OnPrimaryClipChangedListener
+            val txt = clip.getItemAt(0)?.coerceToText(this)?.toString() ?: return@OnPrimaryClipChangedListener
+            if (txt.isNotEmpty() && txt != lastSyncedClipboard) {
+                lastSyncedClipboard = txt
+                sendClipboardToViewer(txt)
+            }
+        } catch (_: Exception) {}
+    }
     private val stopped = AtomicBoolean(false)
 
     private var projection: MediaProjection? = null
@@ -105,6 +122,11 @@ class ScreenShareService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = AppPrefs(this)
+        try {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboardManager = cm
+            cm.addPrimaryClipChangedListener(clipboardListener)
+        } catch (_: Exception) {}
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -667,6 +689,19 @@ class ScreenShareService : Service() {
             Protocol.MSG_REQ_IDR -> {
                 requestEncoderKeyframe()
             }
+            Protocol.MSG_CTRL -> {
+                if (pay.size >= 2 && pay[0] == Protocol.CTRL_CLIPBOARD) {
+                    val txt = try { String(pay, 1, pay.size - 1, Charsets.UTF_8) } catch (_: Exception) { "" }
+                    if (txt.isNotEmpty() && txt != lastSyncedClipboard) {
+                        lastSyncedClipboard = txt
+                        mainHandler.post {
+                            try {
+                                clipboardManager?.setPrimaryClip(ClipData.newPlainText("ZeroDesk", txt))
+                            } catch (_: Exception) {}
+                        }
+                    }
+                }
+            }
             Protocol.MSG_PING -> {
                 if (tcpOut != null) {
                     try {
@@ -679,6 +714,32 @@ class ScreenShareService : Service() {
                     udpSocket?.let { sendUdpPacket(it, udpPeer, udpTok, Protocol.MSG_PONG, 0, fid, 0, 1, pay, 0, pay.size, null) }
                 }
             }
+        }
+    }
+
+    private fun sendClipboardToViewer(text: String) {
+        val out = activeTcpOut
+        if (out != null) {
+            val pay = Protocol.clipboardPayload(text, 65536) ?: return
+            Thread {
+                try {
+                    synchronized(tcpWriteLock) {
+                        out.write(Protocol.buildStreamFrame(Protocol.MSG_CTRL, 0, 0, pay))
+                        out.flush()
+                    }
+                } catch (_: Exception) {}
+            }.apply { isDaemon = true; start() }
+            return
+        }
+        val peer = activeUdpPeer
+        val tok = activeUdpToken
+        if (peer != null && tok != 0L) {
+            val pay = Protocol.clipboardPayload(text, 1080) ?: return
+            Thread {
+                udpSocket?.let {
+                    sendUdpPacket(it, peer, tok, Protocol.MSG_CTRL, Protocol.FLAG_ENCRYPTED, 0, 0, 1, pay, 0, pay.size, activeStreamKey)
+                }
+            }.apply { isDaemon = true; start() }
         }
     }
 
@@ -799,6 +860,7 @@ class ScreenShareService : Service() {
     }
 
     override fun onDestroy() {
+        try { clipboardManager?.removePrimaryClipChangedListener(clipboardListener) } catch (_: Exception) {}
         stopAll()
         super.onDestroy()
     }

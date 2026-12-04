@@ -69,6 +69,11 @@ namespace ZeroDeskHost
         private Thread _udpRecvThread;
         private Thread _discThread;
         private Thread _streamThread;
+        private Thread _clipThread;
+
+        private readonly object _clipLock = new object();
+        private string _lastSyncedClipboard = "";
+        private uint _lastClipboardSeq;
 
         private AudioCapture _audio;
 
@@ -216,6 +221,11 @@ namespace ZeroDeskHost
             // 6. Start on-demand capture & hardware H.264 streaming loop
             _streamThread = new Thread(VideoStreamLoop) { IsBackground = true, Name = "ZeroDesk-Video", Priority = ThreadPriority.AboveNormal };
             _streamThread.Start();
+
+            // 7. Start zero-overhead bidirectional clipboard watcher (active only while client is connected!)
+            _lastClipboardSeq = ClipboardHelper.GetSequenceNumber();
+            _clipThread = new Thread(ClipboardSyncLoop) { IsBackground = true, Name = "ZeroDesk-Clipboard" };
+            _clipThread.Start();
 
             Log("Servidor ZeroDesk ativo nas portas TCP " + _cfg.TcpPort + " / UDP " + _cfg.UdpPort);
         }
@@ -594,8 +604,76 @@ namespace ZeroDeskHost
                         {
                             _audioEnabledByClient = (payload[1] != 0);
                         }
+                        else if (sub == Protocol.CTRL_CLIPBOARD)
+                        {
+                            string incoming = ClipboardHelper.ParseClipboardPayload(payload);
+                            if (!string.IsNullOrEmpty(incoming))
+                            {
+                                lock (_clipLock)
+                                {
+                                    if (incoming != _lastSyncedClipboard)
+                                    {
+                                        _lastSyncedClipboard = incoming;
+                                        ClipboardHelper.TrySetUnicodeText(incoming);
+                                        _lastClipboardSeq = ClipboardHelper.GetSequenceNumber();
+                                    }
+                                }
+                            }
+                        }
                     }
                     break;
+            }
+        }
+
+        private void ClipboardSyncLoop()
+        {
+            while (!_stop)
+            {
+                try
+                {
+                    ClientSession s;
+                    lock (_sessionLock) s = _activeSession;
+                    if (s != null && !s.Closed)
+                    {
+                        uint seq = ClipboardHelper.GetSequenceNumber();
+                        if (seq != _lastClipboardSeq)
+                        {
+                            string text;
+                            bool shouldSend = false;
+                            lock (_clipLock)
+                            {
+                                _lastClipboardSeq = seq;
+                                if (ClipboardHelper.TryGetUnicodeText(out text) && text != _lastSyncedClipboard)
+                                {
+                                    _lastSyncedClipboard = text;
+                                    shouldSend = true;
+                                }
+                                else
+                                {
+                                    text = null;
+                                }
+                            }
+                            if (shouldSend && !string.IsNullOrEmpty(text))
+                            {
+                                bool isUdp = (s.UdpPeer != null);
+                                byte[] pay = ClipboardHelper.BuildClipboardPayload(text, isUdp);
+                                if (pay != null)
+                                {
+                                    if (isUdp)
+                                        SendUdpPacket(s.UdpPeer, s.Token, Protocol.MSG_CTRL, Protocol.FLAG_ENCRYPTED, 0, 0, 1, pay, 0, pay.Length, s.StreamKey);
+                                    else
+                                        s.TryEnqueueControl(Protocol.MSG_CTRL, 0, 0, pay);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        _lastClipboardSeq = ClipboardHelper.GetSequenceNumber();
+                    }
+                }
+                catch { }
+                Thread.Sleep(300);
             }
         }
 

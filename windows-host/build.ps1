@@ -49,6 +49,7 @@ $files = @(
     "H264Decoder.cs",
     "AudioCapture.cs",
     "AudioOutPlayer.cs",
+    "ClipboardHelper.cs",
     "InputInjector.cs",
     "NatTraversal.cs",
     "NetworkServer.cs",

@@ -57,6 +57,9 @@ namespace ZeroDeskHost
         private uint _udpToken;
         private byte[] _streamKey;
         private int _inputSeq = 1;
+        private readonly object _clipLock = new object();
+        private string _lastSyncedClipboard = "";
+        private uint _lastClipboardSeq;
 
         private H264Decoder _decoder;
         private AudioOutPlayer _audioPlayer;
@@ -797,18 +800,64 @@ namespace ZeroDeskHost
                 long t0 = Protocol.ReadI64(payload, 0);
                 _lastRttMs = Math.Max(1, (long)((Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency));
             }
+            else if (mt == Protocol.MSG_CTRL && payload.Length >= 2 && payload[0] == Protocol.CTRL_CLIPBOARD)
+            {
+                string incoming = ClipboardHelper.ParseClipboardPayload(payload);
+                if (!string.IsNullOrEmpty(incoming))
+                {
+                    lock (_clipLock)
+                    {
+                        if (incoming != _lastSyncedClipboard)
+                        {
+                            _lastSyncedClipboard = incoming;
+                            ClipboardHelper.TrySetUnicodeText(incoming);
+                            _lastClipboardSeq = ClipboardHelper.GetSequenceNumber();
+                        }
+                    }
+                }
+            }
         }
 
         private void StartPingLoop()
         {
+            _lastClipboardSeq = ClipboardHelper.GetSequenceNumber();
             ThreadPool.QueueUserWorkItem(_ =>
             {
+                int tick = 0;
                 while (!_stop && _connected)
                 {
-                    byte[] p = new byte[8];
-                    Protocol.WriteI64(p, 0, Stopwatch.GetTimestamp());
-                    SendControl(Protocol.MSG_PING, p);
-                    Thread.Sleep(1000);
+                    if ((tick % 3) == 0)
+                    {
+                        byte[] p = new byte[8];
+                        Protocol.WriteI64(p, 0, Stopwatch.GetTimestamp());
+                        SendControl(Protocol.MSG_PING, p);
+                    }
+                    try
+                    {
+                        uint seq = ClipboardHelper.GetSequenceNumber();
+                        if (seq != _lastClipboardSeq)
+                        {
+                            string txt = null;
+                            bool send = false;
+                            lock (_clipLock)
+                            {
+                                _lastClipboardSeq = seq;
+                                if (ClipboardHelper.TryGetUnicodeText(out txt) && txt != _lastSyncedClipboard)
+                                {
+                                    _lastSyncedClipboard = txt;
+                                    send = true;
+                                }
+                            }
+                            if (send && !string.IsNullOrEmpty(txt))
+                            {
+                                byte[] pay = ClipboardHelper.BuildClipboardPayload(txt, _tcpStream == null);
+                                if (pay != null) SendControl(Protocol.MSG_CTRL, pay);
+                            }
+                        }
+                    }
+                    catch { }
+                    tick++;
+                    Thread.Sleep(330);
                 }
             });
         }

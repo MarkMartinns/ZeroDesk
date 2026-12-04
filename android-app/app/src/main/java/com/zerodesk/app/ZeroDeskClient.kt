@@ -27,6 +27,7 @@ interface ClientCallbacks {
     fun onConnected(transportLabel: String, screenW: Int, screenH: Int, encW: Int, encH: Int, audioOn: Boolean, discoveredLanIp: String?)
     fun onScreenInfo(screenW: Int, screenH: Int, encW: Int, encH: Int)
     fun onCursorPosition(normX: Int, normY: Int)
+    fun onClipboardReceived(text: String)
     fun onVideoFrame(data: ByteArray, isKeyframe: Boolean)
     fun onAudioPacket(data: ByteArray)
     fun onTelemetry(rttMs: Long)
@@ -139,6 +140,12 @@ class ZeroDeskClient(
 
     fun sendAudioToggle(enabled: Boolean) {
         sendControl(byteArrayOf(Protocol.CTRL_SET_AUDIO, if (enabled) 1 else 0))
+    }
+
+    fun sendClipboard(text: String) {
+        val maxBytes = if (tcpOut == null && ws == null) 1080 else 65536
+        val pay = Protocol.clipboardPayload(text, maxBytes) ?: return
+        sendControl(pay)
     }
 
     fun requestKeyframe() {
@@ -640,6 +647,9 @@ class ZeroDeskClient(
                     val nx = Protocol.readU16(payload, 1)
                     val ny = Protocol.readU16(payload, 3)
                     cb.onCursorPosition(nx, ny)
+                } else if (payload.size >= 2 && payload[0] == Protocol.CTRL_CLIPBOARD) {
+                    val txt = try { String(payload, 1, payload.size - 1, Charsets.UTF_8) } catch (_: Exception) { "" }
+                    if (txt.isNotEmpty()) cb.onClipboardReceived(txt)
                 }
             }
         }

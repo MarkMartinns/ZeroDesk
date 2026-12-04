@@ -1,5 +1,7 @@
 package com.zerodesk.app
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -78,6 +80,14 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
     private var hudExpanded = true
     private var ignoreTextChange = false
 
+    // Bidirectional clipboard sync state (Android <-> Windows / Android)
+    private lateinit var clipboardManager: ClipboardManager
+    private var lastSyncedClipboard = ""
+    private var isConnectedToHost = false
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        pushLocalClipboardIfChanged()
+    }
+
     // Live keyboard & inset tracking so IME never covers the mouse cursor
     private var currentImeBottomPx = 0
     private var lastTopSafeInsetPx = 0
@@ -105,6 +115,8 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
 
         store = HostStore(this)
         appPrefs = AppPrefs(this)
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboardManager.addPrimaryClipChangedListener(clipboardListener)
         qualityPreset = appPrefs.defaultQuality
         host = SavedHost(
             hostId = intent.getStringExtra("hostId") ?: "",
@@ -361,6 +373,29 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
         super.onResume()
         applyPrefsToTouchController()
         enterImmersiveMode()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enterImmersiveMode()
+            // Android 10+ allows reading clipboard once Activity regains window focus
+            // (e.g. after copying text in WhatsApp/Chrome and switching back to ZeroDesk!)
+            uiHandler.postDelayed({ pushLocalClipboardIfChanged() }, 120)
+        }
+    }
+
+    private fun pushLocalClipboardIfChanged() {
+        if (!isConnectedToHost) return
+        try {
+            val clip = clipboardManager.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            val txt = clip.getItemAt(0)?.coerceToText(this)?.toString() ?: return
+            if (txt.isNotEmpty() && txt != lastSyncedClipboard) {
+                lastSyncedClipboard = txt
+                client?.sendClipboard(txt)
+            }
+        } catch (_: Exception) {}
     }
 
     private fun setupShortcutsBar() {
@@ -628,6 +663,7 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             store.saveOrUpdate(host.copy(lastLanIp = discoveredLanIp))
         }
         runOnUiThread {
+            isConnectedToHost = true
             activeTransport = transportLabel
             touchController.screenWidth = screenW
             touchController.screenHeight = screenH
@@ -651,12 +687,25 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
                 }
             }
             updateTelemetryLabel()
+            uiHandler.postDelayed({ pushLocalClipboardIfChanged() }, 250)
         }
     }
 
     override fun onCursorPosition(normX: Int, normY: Int) {
         runOnUiThread {
             touchController.updateRemoteCursor(normX, normY)
+        }
+    }
+
+    override fun onClipboardReceived(text: String) {
+        runOnUiThread {
+            if (text.isNotEmpty() && text != lastSyncedClipboard) {
+                lastSyncedClipboard = text
+                try {
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText("ZeroDesk", text))
+                    Toast.makeText(this, "📋 Área de transferência sincronizada", Toast.LENGTH_SHORT).show()
+                } catch (_: Exception) {}
+            }
         }
     }
 
@@ -706,6 +755,8 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
     }
 
     override fun onDestroy() {
+        isConnectedToHost = false
+        try { clipboardManager.removePrimaryClipChangedListener(clipboardListener) } catch (_: Exception) {}
         uiHandler.removeCallbacks(fpsTicker)
         globalLayoutListener?.let { rootRemote.viewTreeObserver.removeOnGlobalLayoutListener(it) }
         globalLayoutListener = null

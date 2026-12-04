@@ -35,6 +35,7 @@ object Protocol {
     const val CTRL_SET_AUDIO: Byte = 0x02
     const val CTRL_SCREEN_INFO: Byte = 0x03
     const val CTRL_CURSOR_POS: Byte = 0x04
+    const val CTRL_CLIPBOARD: Byte = 0x05
 
     const val UDP_HEADER_SIZE = 16
 
@@ -145,4 +146,20 @@ object Protocol {
     }
 
     fun androidNav(action: Int): ByteArray = byteArrayOf(INPUT_ANDROID_NAV, action.toByte())
+
+    fun clipboardPayload(text: String, maxBytes: Int): ByteArray? {
+        if (text.isEmpty()) return null
+        val utf8 = text.toByteArray(StandardCharsets.UTF_8)
+        var len = utf8.size
+        if (len > maxBytes) {
+            len = maxBytes
+            while (len > 0 && (utf8[len - 1].toInt() and 0xC0) == 0x80) len--
+            if (len > 0 && (utf8[len - 1].toInt() and 0x80) != 0) len--
+            if (len <= 0) return null
+        }
+        val b = ByteArray(1 + len)
+        b[0] = CTRL_CLIPBOARD
+        System.arraycopy(utf8, 0, b, 1, len)
+        return b
+    }
 }
