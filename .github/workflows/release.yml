@@ -169,10 +169,11 @@ jobs:
 
           Compilado e assinado automaticamente via **GitHub Actions**."
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe --clobber
+          REPO="${{ github.repository }}"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe --clobber
           else
-            gh release create "$TAG" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe \
+            gh release create "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe \
               --target "${{ github.sha }}" \
               --title "ZeroDesk ${TAG}" \
               --notes "$NOTES"
