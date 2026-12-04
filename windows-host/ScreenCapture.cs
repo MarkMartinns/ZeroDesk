@@ -20,7 +20,6 @@ namespace ZeroDeskHost
         private IntPtr _duplication = IntPtr.Zero;
         private IntPtr _stagingTex = IntPtr.Zero;
         private uint _stagingFormat;
-        private int _dxgiWarmupFrames;
         private bool _disposed;
 
         // Cached GDI fallback buffers
@@ -76,6 +75,18 @@ namespace ZeroDeskHost
 
         [DllImport("gdi32.dll")]
         private static extern bool DeleteObject(IntPtr hObject);
+
+        [DllImport("gdi32.dll", SetLastError = true)]
+        private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int width, int height, IntPtr hdcSrc, int xSrc, int ySrc, uint rop);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        private const uint SRCCOPY = 0x00CC0020;
+        private const uint CAPTUREBLT = 0x40000000;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
@@ -258,7 +269,6 @@ namespace ZeroDeskHost
                     if (hr < 0 || _duplication == IntPtr.Zero) return false;
 
                     UsingDxgi = true;
-                    _dxgiWarmupFrames = 2;
                     return true;
                 }
                 finally
@@ -354,9 +364,9 @@ namespace ZeroDeskHost
             IntPtr desktopTex = IntPtr.Zero;
             try
             {
-                // CRITICAL DXGI rule: When LastPresentTime == 0 and AccumulatedFrames == 0, only mouse metadata changed
-                // (common on UWP/DirectComposition apps like Windows Settings!). desktopRes is UNINITIALIZED/BLACK —
-                // never copy it over our valid desktop buffer!
+                // Official DXGI spec: when LastPresentTime == 0 and AccumulatedFrames == 0, only pointer metadata
+                // changed (common over UWP apps like Windows Settings) and desktopRes may be uninitialized/black.
+                // Preserve our last valid desktop buffer instead of overwriting with black!
                 if (frameInfo.LastPresentTime == 0 && frameInfo.AccumulatedFrames == 0)
                 {
                     return 0;
@@ -407,31 +417,8 @@ namespace ZeroDeskHost
 
                 try
                 {
-                    // Guard against blank/uninitialized black frame right after DXGI init or UWP surface switch
                     byte* srcBase = (byte*)mapped.pData;
                     int srcPitch = (int)mapped.RowPitch;
-                    if (_dxgiWarmupFrames > 0)
-                    {
-                        bool anyNonBlack = false;
-                        int stepY = Math.Max(1, ScreenHeight / 8);
-                        int stepX = Math.Max(1, ScreenWidth / 8);
-                        for (int sy = stepY / 2; sy < ScreenHeight && !anyNonBlack; sy += stepY)
-                        {
-                            byte* row = srcBase + (long)sy * srcPitch;
-                            for (int sx = stepX / 2; sx < ScreenWidth; sx += stepX)
-                            {
-                                byte* p = row + (sx << 2);
-                                if (p[0] > 4 || p[1] > 4 || p[2] > 4) { anyNonBlack = true; break; }
-                            }
-                        }
-                        if (!anyNonBlack)
-                        {
-                            _dxgiWarmupFrames--;
-                            return 0;
-                        }
-                        _dxgiWarmupFrames = 0;
-                    }
-
                     int rowBytes = ScreenWidth * 4;
                     fixed (byte* dstBase = _bgraBuffer)
                     {
@@ -473,7 +460,27 @@ namespace ZeroDeskHost
                     _gdiBitmap = new Bitmap(ScreenWidth, ScreenHeight, PixelFormat.Format32bppArgb);
                     _gdiGraphics = Graphics.FromImage(_gdiBitmap);
                 }
-                _gdiGraphics.CopyFromScreen(0, 0, 0, 0, new Size(ScreenWidth, ScreenHeight), CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+                // Use native Win32 BitBlt with SRCCOPY | CAPTUREBLT (captures layered & UWP windows without .NET CopyFromScreen enum error!)
+                bool bltOk = false;
+                IntPtr dstHdc = _gdiGraphics.GetHdc();
+                IntPtr srcHdc = GetDC(IntPtr.Zero);
+                try
+                {
+                    if (srcHdc != IntPtr.Zero)
+                    {
+                        bltOk = BitBlt(dstHdc, 0, 0, ScreenWidth, ScreenHeight, srcHdc, 0, 0, SRCCOPY | CAPTUREBLT);
+                        if (!bltOk)
+                        {
+                            bltOk = BitBlt(dstHdc, 0, 0, ScreenWidth, ScreenHeight, srcHdc, 0, 0, SRCCOPY);
+                        }
+                    }
+                }
+                finally
+                {
+                    if (srcHdc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, srcHdc);
+                    _gdiGraphics.ReleaseHdc(dstHdc);
+                }
+                if (!bltOk) return false;
 
                 var data = _gdiBitmap.LockBits(new Rectangle(0, 0, ScreenWidth, ScreenHeight), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                 try

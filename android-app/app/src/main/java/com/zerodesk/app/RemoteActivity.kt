@@ -349,9 +349,9 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             qualityPreset = (qualityPreset + 1) % 3
             client?.sendQualityPreset(qualityPreset)
             btnQuality.text = when (qualityPreset) {
-                0 -> "⚡ 60fps"
-                1 -> "📺 720p"
-                else -> "📶 4G"
+                0 -> "60fps"
+                1 -> "720p"
+                else -> "4G"
             }
         }
 
@@ -618,8 +618,14 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
 
     private fun updateTelemetryLabel() {
         if (activeTransport.isNotEmpty()) {
+            val shortNet = when {
+                activeTransport.contains("Wi-Fi", true) -> "Wi-Fi"
+                activeTransport.contains("P2P", true) -> "P2P"
+                activeTransport.contains("Túnel", true) -> "Túnel"
+                else -> activeTransport.replace("⚡", "").trim()
+            }
             val rttStr = if (lastRttMs > 0) "${lastRttMs}ms" else "--"
-            txtHudTelemetry.text = "$activeTransport • ${lastFpsValue}fps • $rttStr"
+            txtHudTelemetry.text = "$shortNet • ${lastFpsValue}fps • $rttStr"
         }
     }
 
@@ -688,9 +694,9 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             if (qualityPreset != 0) {
                 client?.sendQualityPreset(qualityPreset)
                 btnQuality.text = when (qualityPreset) {
-                    1 -> "📺 720p"
-                    2 -> "📶 4G"
-                    else -> "⚡ 60fps"
+                    1 -> "720p"
+                    2 -> "4G"
+                    else -> "60fps"
                 }
             }
             updateTelemetryLabel()
