@@ -9,6 +9,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.UUID
@@ -42,7 +43,9 @@ object NatClient {
     fun queryStun(udpSocket: DatagramSocket): InetSocketAddress? {
         for ((host, port) in STUN_SERVERS) {
             try {
-                val addr = InetAddress.getByName(host)
+                // Force IPv4 resolution: Android 4G/Wi-Fi dual-stack often returns IPv6 first,
+                // which fails IPv4 STUN parsing and leaves P2P UDP without a public endpoint.
+                val addr = InetAddress.getAllByName(host).firstOrNull { it is Inet4Address } ?: continue
                 val txId = Crypto.randomBytes(12)
                 val req = ByteArray(20)
                 req[0] = 0x00; req[1] = 0x01

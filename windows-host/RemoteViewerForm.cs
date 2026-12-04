@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -48,7 +50,8 @@ namespace ZeroDeskHost
         private Thread _netThread;
         private Thread _discThread;
         private TcpClient _tcp;
-        private NetworkStream _tcpStream;
+        private Stream _tcpStream;
+        private volatile bool _isWebSocket;
         private readonly object _sendLock = new object();
 
         // UDP P2P state
@@ -555,7 +558,28 @@ namespace ZeroDeskHost
                         if (ConnectP2pUdp(udp, parts[5], pubPort, pin)) return;
                     }
 
-                    SetStatus("Não foi possível alcançar o dispositivo (CGNAT restrito).", Color.OrangeRed);
+                    // Tier 2b: UPnP direct TCP
+                    if (parts[8] == "1" && !string.IsNullOrEmpty(parts[5]))
+                    {
+                        SetStatus("Conectando P2P Direto (UPnP TCP)...", Accent);
+                        if (ConnectRawTcp(parts[5], tcpPort, pin, "🌐 P2P Direto")) return;
+                    }
+
+                    // Tier 3: Cloudflare Quick Tunnel (WSS WebSocket — pierces 100% of 4G/CGNAT!)
+                    string tunnelUrl = parts[7];
+                    if (!string.IsNullOrEmpty(tunnelUrl))
+                    {
+                        SetStatus("Conectando via Túnel 4G/CGNAT (sem VPN)...", Accent);
+                        if (ConnectWebSocket(tunnelUrl, pin)) return;
+                        if (!_stop)
+                        {
+                            SetStatus("Aguardando Túnel 4G/CGNAT propagar...", Accent);
+                            Thread.Sleep(2200);
+                            if (!_stop && ConnectWebSocket(tunnelUrl, pin)) return;
+                        }
+                    }
+
+                    SetStatus("Não foi possível alcançar o dispositivo (CGNAT restrito). Aguarde o Túnel 4G/CGNAT ficar ativo.", Color.OrangeRed);
                 }
             }
             catch (Exception ex)
@@ -614,6 +638,7 @@ namespace ZeroDeskHost
 
                 _tcp = tc;
                 _tcpStream = ns;
+                _isWebSocket = false;
                 _activeMode = modeLabel;
                 _connected = true;
                 ns.ReadTimeout = 15000;
@@ -638,6 +663,220 @@ namespace ZeroDeskHost
             {
                 try { if (tc != null) tc.Close(); } catch { }
                 return _connected;
+            }
+        }
+
+        private bool ConnectWebSocket(string wsUrl, string pin)
+        {
+            TcpClient tc = null;
+            Stream st = null;
+            try
+            {
+                var uri = new Uri(wsUrl);
+                bool useTls = uri.Scheme.Equals("wss", StringComparison.OrdinalIgnoreCase);
+                int port = uri.IsDefaultPort ? (useTls ? 443 : 80) : uri.Port;
+                string path = string.IsNullOrEmpty(uri.PathAndQuery) ? "/ws" : uri.PathAndQuery;
+
+                tc = new TcpClient { NoDelay = true, ReceiveBufferSize = 256 * 1024, SendBufferSize = 65536 };
+                var ar = tc.BeginConnect(uri.Host, port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(6000)) { tc.Close(); return false; }
+                tc.EndConnect(ar);
+
+                Stream baseStream = tc.GetStream();
+                if (useTls)
+                {
+                    var ssl = new SslStream(baseStream, false);
+                    ssl.AuthenticateAsClient(uri.Host, null, SslProtocols.Tls12, false);
+                    st = ssl;
+                }
+                else
+                {
+                    st = baseStream;
+                }
+                st.ReadTimeout = 8000;
+                st.WriteTimeout = 8000;
+
+                string wsKey = Convert.ToBase64String(Crypto.RandomBytes(16));
+                string req =
+                    "GET " + path + " HTTP/1.1\r\n" +
+                    "Host: " + uri.Host + "\r\n" +
+                    "Upgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\n" +
+                    "Sec-WebSocket-Key: " + wsKey + "\r\n" +
+                    "Sec-WebSocket-Version: 13\r\n" +
+                    "User-Agent: ZeroDeskViewer\r\n\r\n";
+                byte[] reqBytes = Encoding.ASCII.GetBytes(req);
+                st.Write(reqBytes, 0, reqBytes.Length);
+                st.Flush();
+
+                var sb = new StringBuilder();
+                byte[] one = new byte[1];
+                int guard = 0;
+                while (guard++ < 4096)
+                {
+                    int r = st.Read(one, 0, 1);
+                    if (r <= 0) { tc.Close(); return false; }
+                    sb.Append((char)one[0]);
+                    if (sb.Length >= 4 && sb[sb.Length - 4] == '\r' && sb[sb.Length - 3] == '\n' && sb[sb.Length - 2] == '\r' && sb[sb.Length - 1] == '\n')
+                        break;
+                }
+                string respHdr = sb.ToString();
+                if (!respHdr.StartsWith("HTTP/1.1 101", StringComparison.OrdinalIgnoreCase))
+                {
+                    tc.Close();
+                    return false;
+                }
+
+                byte mt, fl;
+                byte[] chalPay = ReadWsMessage(st, out mt, out fl);
+                if (chalPay == null || mt != Protocol.MSG_AUTH_CHALLENGE || chalPay.Length < 16) { tc.Close(); return false; }
+
+                byte[] sNonce = new byte[16]; Buffer.BlockCopy(chalPay, 0, sNonce, 0, 16);
+                byte[] cNonce = Crypto.RandomBytes(16);
+                byte[] hmac = Crypto.ComputeAuthHmac(pin, sNonce, cNonce);
+                byte[] resp = new byte[48];
+                Buffer.BlockCopy(cNonce, 0, resp, 0, 16);
+                Buffer.BlockCopy(hmac, 0, resp, 16, 32);
+                WriteWsFrame(st, Protocol.BuildStreamFrame(Protocol.MSG_AUTH_RESPONSE, 0, 0, resp));
+
+                byte[] okPay = ReadWsMessage(st, out mt, out fl);
+                if (okPay == null) { tc.Close(); return false; }
+                if (mt == Protocol.MSG_AUTH_FAIL)
+                {
+                    SetStatus("PIN incorreto!", Color.OrangeRed);
+                    tc.Close();
+                    return true;
+                }
+                if (mt != Protocol.MSG_AUTH_OK) { tc.Close(); return false; }
+                if (okPay.Length >= 12)
+                {
+                    _remoteW = Protocol.ReadU16(okPay, 4);
+                    _remoteH = Protocol.ReadU16(okPay, 6);
+                }
+
+                _tcp = tc;
+                _tcpStream = st;
+                _isWebSocket = true;
+                _activeMode = "☁️ Túnel 4G/CGNAT";
+                _connected = true;
+                st.ReadTimeout = 20000;
+
+                StartPingLoop();
+                SendControl(Protocol.MSG_REQ_IDR, new byte[0]);
+
+                while (!_stop && _connected)
+                {
+                    byte[] pay = ReadWsMessage(st, out mt, out fl);
+                    if (pay == null) break;
+                    HandleIncoming(mt, fl, pay);
+                }
+                return true;
+            }
+            catch
+            {
+                try { if (tc != null) tc.Close(); } catch { }
+                return _connected;
+            }
+        }
+
+        private void WriteWsFrame(Stream s, byte[] payload)
+        {
+            byte[] mask = Crypto.RandomBytes(4);
+            int len = payload.Length;
+            byte[] hdr;
+            if (len <= 125)
+            {
+                hdr = new byte[] { 0x82, (byte)(0x80 | len), mask[0], mask[1], mask[2], mask[3] };
+            }
+            else if (len <= 65535)
+            {
+                hdr = new byte[] { 0x82, (byte)(0x80 | 126), (byte)(len >> 8), (byte)len, mask[0], mask[1], mask[2], mask[3] };
+            }
+            else
+            {
+                hdr = new byte[] { 0x82, (byte)(0x80 | 127), 0, 0, 0, 0, (byte)(len >> 24), (byte)(len >> 16), (byte)(len >> 8), (byte)len, mask[0], mask[1], mask[2], mask[3] };
+            }
+            byte[] masked = new byte[len];
+            for (int i = 0; i < len; i++) masked[i] = (byte)(payload[i] ^ mask[i & 3]);
+            s.Write(hdr, 0, hdr.Length);
+            if (len > 0) s.Write(masked, 0, len);
+            s.Flush();
+        }
+
+        private byte[] ReadWsMessage(Stream s, out byte msgType, out byte flags)
+        {
+            msgType = 0; flags = 0;
+            MemoryStream fragMs = null;
+            while (true)
+            {
+                byte[] h2 = ReadExact(s, 2);
+                if (h2 == null) return null;
+                bool fin = (h2[0] & 0x80) != 0;
+                int opcode = h2[0] & 0x0F;
+                bool masked = (h2[1] & 0x80) != 0;
+                long plen = h2[1] & 0x7F;
+                if (plen == 126)
+                {
+                    byte[] ext = ReadExact(s, 2);
+                    if (ext == null) return null;
+                    plen = (ext[0] << 8) | ext[1];
+                }
+                else if (plen == 127)
+                {
+                    byte[] ext = ReadExact(s, 8);
+                    if (ext == null) return null;
+                    plen = Protocol.ReadI64(ext, 0);
+                }
+                if (plen < 0 || plen > 4 * 1024 * 1024) return null;
+                byte[] maskKey = masked ? ReadExact(s, 4) : null;
+                byte[] data = plen == 0 ? new byte[0] : ReadExact(s, (int)plen);
+                if (data == null) return null;
+                if (masked && maskKey != null)
+                {
+                    for (int i = 0; i < data.Length; i++) data[i] ^= maskKey[i & 3];
+                }
+
+                if (opcode == 0x8) return null; // Close
+                if (opcode == 0x9) // Ping -> masked Pong
+                {
+                    int pLen = Math.Min(125, data.Length);
+                    byte[] mask = Crypto.RandomBytes(4);
+                    byte[] pong = new byte[6 + pLen];
+                    pong[0] = 0x8A; pong[1] = (byte)(0x80 | pLen);
+                    Buffer.BlockCopy(mask, 0, pong, 2, 4);
+                    for (int i = 0; i < pLen; i++) pong[6 + i] = (byte)(data[i] ^ mask[i & 3]);
+                    try { lock (_sendLock) { s.Write(pong, 0, pong.Length); s.Flush(); } } catch { }
+                    continue;
+                }
+                if (opcode == 0xA) continue; // Pong
+
+                byte[] full;
+                if (!fin)
+                {
+                    if (fragMs == null) fragMs = new MemoryStream();
+                    if (data.Length > 0) fragMs.Write(data, 0, data.Length);
+                    continue;
+                }
+                else if (fragMs != null)
+                {
+                    if (data.Length > 0) fragMs.Write(data, 0, data.Length);
+                    full = fragMs.ToArray();
+                    fragMs.Dispose();
+                    fragMs = null;
+                }
+                else
+                {
+                    full = data;
+                }
+
+                if (full.Length < 10) continue;
+                msgType = full[0];
+                flags = full[1];
+                uint innerLen = Protocol.ReadU32(full, 6);
+                if (10 + innerLen > full.Length) return null;
+                byte[] inner = new byte[innerLen];
+                if (innerLen > 0) Buffer.BlockCopy(full, 10, inner, 0, (int)innerLen);
+                return inner;
             }
         }
 
@@ -884,7 +1123,8 @@ namespace ZeroDeskHost
                     if (_tcpStream != null)
                     {
                         byte[] f = Protocol.BuildStreamFrame(msgType, 0, seq, payload);
-                        _tcpStream.Write(f, 0, f.Length);
+                        if (_isWebSocket) WriteWsFrame(_tcpStream, f);
+                        else _tcpStream.Write(f, 0, f.Length);
                     }
                     else if (_udp != null && _udpPeer != null && _udpToken != 0)
                     {
@@ -1016,7 +1256,7 @@ namespace ZeroDeskHost
             return offerResult;
         }
 
-        private static byte[] ReadExact(NetworkStream ns, int count)
+        private static byte[] ReadExact(Stream ns, int count)
         {
             byte[] buf = new byte[count];
             int got = 0;
@@ -1033,7 +1273,7 @@ namespace ZeroDeskHost
         {
             _connected = false;
             try { if (_tcp != null) _tcp.Close(); } catch { }
-            _tcp = null; _tcpStream = null;
+            _tcp = null; _tcpStream = null; _isWebSocket = false;
             _udp = null; _udpPeer = null; _udpToken = 0;
             try { if (_decoder != null) _decoder.Dispose(); } catch { }
             _decoder = null;

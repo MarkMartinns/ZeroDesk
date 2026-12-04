@@ -11,6 +11,7 @@ import java.io.DataInputStream
 import java.io.OutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -212,7 +213,7 @@ class ZeroDeskClient(
         }
 
         // === TIER 2: Encrypted Zero-Config Signaling + Direct P2P UDP Hole Punching ===
-        cb.onStatus("Localizando notebook ${host.hostId} pela internet...")
+        cb.onStatus("Localizando dispositivo ${host.hostId} pela internet...")
         val punchSock = DatagramSocket()
         val myStun = NatClient.queryStun(punchSock)
         val cIp = myStun?.address?.hostAddress ?: ""
@@ -271,14 +272,22 @@ class ZeroDeskClient(
 
         // === TIER 3: Zero-Config Cloudflare Quick Tunnel (WSS WebSocket — pierces 100% of CGNATs!) ===
         if (offer.tunnelUrl.isNotBlank()) {
-            cb.onStatus("Conectando via Túnel Internet (sem VPN)...")
-            val wsRes = tryConnectWebSocket(offer.tunnelUrl, offer.lanIps.firstOrNull())
+            cb.onStatus("Conectando via Túnel 4G/CGNAT (sem VPN)...")
+            var wsRes = tryConnectWebSocket(offer.tunnelUrl, offer.lanIps.firstOrNull())
+            if (wsRes == ConnectOutcome.UNREACHABLE && !stopped.get()) {
+                // Fresh trycloudflare.com subdomains can take ~2s for global DNS propagation
+                cb.onStatus("Aguardando Túnel 4G/CGNAT propagar...")
+                try { Thread.sleep(2200) } catch (_: Exception) {}
+                if (!stopped.get()) {
+                    wsRes = tryConnectWebSocket(offer.tunnelUrl, offer.lanIps.firstOrNull())
+                }
+            }
             if (wsRes == ConnectOutcome.AUTH_FAILED) { cb.onError("PIN incorreto!"); return }
             if (wsRes == ConnectOutcome.CONNECTED) return
         }
 
         if (!stopped.get()) {
-            cb.onError("Rede restrita (CGNAT duplo) bloqueou P2P direto. Clique em 'Ativar Túnel 4G/CGNAT' no ZeroDesk Host do notebook para conexão garantida em qualquer rede!")
+            cb.onError("Rede restrita (CGNAT duplo) bloqueou P2P direto.\nNo PC, ative o 'Túnel 4G/CGNAT' no ZeroDesk Host.\nNo Android/Projetor, aguarde 'Túnel 4G/CGNAT: Ativo' na tela de compartilhamento e tente novamente.")
         }
     }
 
@@ -372,7 +381,8 @@ class ZeroDeskClient(
 
     private fun tryConnectP2pUdp(sock: DatagramSocket, pubIp: String, pubPort: Int, discoveredLanIp: String?): ConnectOutcome {
         try {
-            val peer = InetSocketAddress(InetAddress.getByName(pubIp), pubPort)
+            val resolvedIp = InetAddress.getAllByName(pubIp).firstOrNull { it is Inet4Address } ?: InetAddress.getByName(pubIp)
+            val peer = InetSocketAddress(resolvedIp, pubPort)
             sock.receiveBufferSize = 512 * 1024
             sock.sendBufferSize = 256 * 1024
             sock.soTimeout = 150
@@ -580,7 +590,7 @@ class ZeroDeskClient(
                         val ew = Protocol.readU16(payload, 8)
                         val eh = Protocol.readU16(payload, 10)
                         val audioOn = payload[13].toInt() != 0
-                        cb.onConnected("☁️ Túnel Internet", sw, sh, ew, eh, audioOn, discoveredLanIp)
+                        cb.onConnected("☁️ Túnel 4G/CGNAT", sw, sh, ew, eh, audioOn, discoveredLanIp)
                         startPingLoop()
                         openLatch.countDown()
                     }
@@ -603,7 +613,7 @@ class ZeroDeskClient(
 
         val req = Request.Builder().url(tunnelUrl).build()
         val socket = wsHttp.newWebSocket(req, listener)
-        openLatch.await(8, TimeUnit.SECONDS)
+        openLatch.await(10, TimeUnit.SECONDS)
 
         if (outcome != ConnectOutcome.CONNECTED) {
             socket.cancel()

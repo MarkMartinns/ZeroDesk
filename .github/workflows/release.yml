@@ -76,6 +76,63 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Restore cached Android cloudflared binaries
+        id: cf-cache
+        uses: actions/cache@v4
+        with:
+          path: android-app/app/src/main/jniLibs
+          key: cloudflared-android-2026.12.0-${{ hashFiles('android-app/scripts/android_dns_init.go') }}
+
+      - name: Set up Go for cloudflared Android build
+        if: steps.cf-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache: false
+
+      - name: Build Android-native cloudflared (arm64-v8a & armeabi-v7a)
+        if: steps.cf-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -n 1 || true)}}"
+          if [[ -z "$NDK_DIR" || ! -d "$NDK_DIR" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.3.11579264"
+            NDK_DIR="$ANDROID_HOME/ndk/26.3.11579264"
+          fi
+          TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "Using Android NDK toolchain: $TOOLCHAIN"
+
+          rm -rf /tmp/cloudflared
+          git clone --depth 1 --branch 2026.12.0 https://github.com/cloudflare/cloudflared.git /tmp/cloudflared
+          cp "$REPO_ROOT/android-app/scripts/android_dns_init.go" /tmp/cloudflared/cmd/cloudflared/android_dns_init.go
+
+          mkdir -p "$REPO_ROOT/android-app/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$REPO_ROOT/android-app/app/src/main/jniLibs/armeabi-v7a"
+
+          cd /tmp/cloudflared
+          export GOTOOLCHAIN=auto
+
+          echo "Compiling cloudflared for Android arm64-v8a..."
+          GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
+            CC="$TOOLCHAIN/aarch64-linux-android24-clang" \
+            go build -trimpath -ldflags="-s -w" \
+            -o "$REPO_ROOT/android-app/app/src/main/jniLibs/arm64-v8a/libcloudflared.so" \
+            ./cmd/cloudflared
+
+          echo "Compiling cloudflared for Android armeabi-v7a..."
+          GOOS=android GOARCH=arm GOARM=7 CGO_ENABLED=1 \
+            CC="$TOOLCHAIN/armv7a-linux-androideabi24-clang" \
+            go build -trimpath -ldflags="-s -w" \
+            -o "$REPO_ROOT/android-app/app/src/main/jniLibs/armeabi-v7a/libcloudflared.so" \
+            ./cmd/cloudflared
+
+          ls -lh "$REPO_ROOT/android-app/app/src/main/jniLibs/arm64-v8a/libcloudflared.so" \
+                 "$REPO_ROOT/android-app/app/src/main/jniLibs/armeabi-v7a/libcloudflared.so"
+          file "$REPO_ROOT/android-app/app/src/main/jniLibs/arm64-v8a/libcloudflared.so" \
+               "$REPO_ROOT/android-app/app/src/main/jniLibs/armeabi-v7a/libcloudflared.so"
+
       - name: Decode Release Keystore (from GitHub Secrets)
         id: ks
         env:
@@ -172,9 +229,15 @@ jobs:
         run: |
           NOTES="## ⚡ ZeroDesk ${TAG}
 
+          ### 🚀 Novidades
+          - **Modo 4G / CGNAT completo de Android ↔ Android (e Windows → Android):**
+            - Túnel Cloudflare Quick Tunnel (WSS porta 443, sem VPN e sem conta) embutido nativamente no Android (`arm64-v8a` + `armeabi-v7a`) ao compartilhar a tela!
+            - Suporte a servidor WebSocket RFC 6455 + UPnP IGD automático + Multi-STUN IPv4 + UDP Hole Punching multi-porta no Host Android.
+            - Controle dinâmico de qualidade (60fps / 720p / 4G) no Host Android e suporte a Túnel 4G/CGNAT no Viewer Windows.
+
           ### 📦 Downloads
-          - **Android:** \`ZeroDesk.apk\` (instale no celular — atualizações futuras serão detectadas automaticamente pelo app!)
-          - **Windows:** \`ZeroDeskHost.exe\` (execute no notebook; clique em *Ativar Túnel 4G/CGNAT* se quiser o fallback sem VPN)
+          - **Android:** \`ZeroDesk.apk\` (instale no celular/projetor — atualizações futuras serão detectadas automaticamente pelo app!)
+          - **Windows:** \`ZeroDeskHost.exe\` (execute no PC; inclui serviço SYSTEM para UAC e Túnel 4G/CGNAT)
 
           Compilado e assinado automaticamente via **GitHub Actions**."
 

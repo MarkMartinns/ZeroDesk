@@ -123,6 +123,7 @@ class ShareScreenActivity : AppCompatActivity() {
             runOnUiThread {
                 txtStatus.text = msg
                 refreshButtonState()
+                updateNetworkInfoLabel()
             }
         }
 
@@ -166,6 +167,7 @@ class ShareScreenActivity : AppCompatActivity() {
             "⚠ Desligado — Clique no botão verde acima antes de conectar!"
         }
         refreshButtonState()
+        updateNetworkInfoLabel()
     }
 
     private fun refreshButtonState() {
@@ -188,9 +190,25 @@ class ShareScreenActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateNetworkInfoLabel() {
+        val ip = getLocalIpv4()
+        val lanPart = if (ip.isNotEmpty()) "Wi-Fi: $ip:59000" else "Sem Wi-Fi (Dados Móveis)"
+        if (ScreenShareService.isRunning) {
+            val stunPart = if (ScreenShareService.activeStunReady) "P2P: OK" else "P2P: ..."
+            val tunPart = when {
+                ScreenShareService.activeTunnelReady -> "Túnel 4G/CGNAT: Ativo"
+                ScreenShareService.lastTunnelError.isNotEmpty() -> "Túnel 4G: Reconectando"
+                else -> "Túnel 4G/CGNAT: Conectando..."
+            }
+            txtLanIp.text = "$lanPart  •  $stunPart  •  $tunPart"
+        } else {
+            txtLanIp.text = "$lanPart  •  Wi-Fi + P2P + Túnel 4G/CGNAT prontos"
+        }
+    }
+
     private fun renderQr() {
         val ip = getLocalIpv4()
-        txtLanIp.text = if (ip.isNotEmpty()) "Wi-Fi Local: $ip:59000  •  Internet P2P (STUN): Pronto" else "Sem Wi-Fi (Internet P2P disponível)"
+        updateNetworkInfoLabel()
         val name = Build.MODEL.replace("|", "").ifBlank { "Android" }
         val payload = "ZD|${prefs.androidHostId}|${prefs.androidHostPin}|$name|$ip|59000"
         try {

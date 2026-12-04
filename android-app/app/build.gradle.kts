@@ -58,6 +58,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    packaging {
+        jniLibs {
+            // Keep libcloudflared.so unpacked in nativeLibraryDir so Android 10-15 SELinux permits execve
+            useLegacyPackaging = true
+            keepDebugSymbols.add("**/libcloudflared.so")
+        }
+    }
 }
 
 dependencies {
