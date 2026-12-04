@@ -56,12 +56,13 @@ $files = @(
     "HostUpdater.cs",
     "QrGenerator.cs",
     "RemoteViewerForm.cs",
-    "TrayUI.cs"
+    "TrayUI.cs",
+    "ZeroDeskService.cs"
 ) | ForEach-Object { Join-Path $srcDir $_ }
 
 Write-Host "Compilando ZeroDeskHost.exe..."
 & $csc /target:winexe /unsafe /optimize+ /platform:x64 /win32manifest:$manifest /win32icon:$iconFile `
-    /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+    /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.ServiceProcess.dll `
     /out:$outExe @files
 
 if ($LASTEXITCODE -ne 0) {

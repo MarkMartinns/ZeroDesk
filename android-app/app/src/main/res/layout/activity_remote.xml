@@ -37,177 +37,177 @@
         android:textColorHighlight="#00000000"
         android:textColorHint="#00000000" />
 
-    <!-- Modern Floating Glassmorphic Adaptive HUD Toolbar (1 row in Landscape, 2 clean rows in Portrait!) -->
+    <!-- Modern Floating Glassmorphic Adaptive HUD Toolbar (larger v1.1.7 rounded icon chips!) -->
     <com.zerodesk.app.FlowWrapLayout
         android:id="@+id/hudContainer"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginStart="6dp"
+        android:layout_marginStart="8dp"
         android:layout_marginTop="8dp"
-        android:layout_marginEnd="6dp"
+        android:layout_marginEnd="8dp"
         android:background="@drawable/bg_hud_bar"
         android:elevation="8dp"
-        android:paddingStart="7dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="7dp"
-        android:paddingBottom="6dp">
+        android:paddingStart="9dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="9dp"
+        android:paddingBottom="7dp">
 
         <TextView
             android:id="@+id/btnHudCollapse"
-            android:layout_width="31dp"
-            android:layout_height="30dp"
+            android:layout_width="34dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_collapse"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
             android:text="⚡"
             android:textColor="@color/accent_emerald"
-            android:textSize="14sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/txtHudTelemetry"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:gravity="center_vertical"
-            android:paddingStart="2dp"
-            android:paddingEnd="3dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="6dp"
             android:text="Conectando..."
             android:textColor="@color/accent_emerald"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnMode"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp"
             android:text="🖱️ Mouse"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnRotate"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="🔄 Girar"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnResetZoom"
-            android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:background="@drawable/bg_hud_chip"
-            android:clickable="true"
-            android:focusable="false"
-            android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="1:1"
-            android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnKeyboard"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="⌨️ Teclado"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnShortcuts"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="⌘ Atalhos"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnAudio"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
             android:text="🔊 Som"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnQuality"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp"
-            android:text="60fps"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="⚡ 60fps"
             android:textColor="@color/text_primary"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnResetZoom"
+            android:layout_width="wrap_content"
+            android:layout_height="33dp"
+            android:background="@drawable/bg_hud_chip"
+            android:clickable="true"
+            android:focusable="false"
+            android:gravity="center"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:text="🔍 1:1"
+            android:textColor="@color/text_primary"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnRemoteSettings"
-            android:layout_width="31dp"
-            android:layout_height="30dp"
+            android:layout_width="34dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
             android:text="⚙"
             android:textColor="@color/text_primary"
-            android:textSize="13.5sp" />
+            android:textSize="14sp" />
 
         <TextView
             android:id="@+id/btnDisconnect"
             android:layout_width="wrap_content"
-            android:layout_height="30dp"
+            android:layout_height="33dp"
             android:background="@drawable/bg_hud_chip_danger"
             android:clickable="true"
             android:focusable="false"
             android:gravity="center"
-            android:paddingStart="9dp"
-            android:paddingEnd="9dp"
+            android:paddingStart="11dp"
+            android:paddingEnd="11dp"
             android:text="✕ Sair"
             android:textColor="#FCA5A5"
-            android:textSize="11sp"
+            android:textSize="11.5sp"
             android:textStyle="bold" />
     </com.zerodesk.app.FlowWrapLayout>
 

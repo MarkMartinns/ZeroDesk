@@ -23,16 +23,66 @@ namespace ZeroDeskHost
         public bool AutoStartInitialized = false;
         public string SignalingBaseUrl = "https://ntfy.sh";
 
-        private static string ConfigPath
+        public static string SharedDataDir
         {
             get
             {
                 string dir = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                     "ZeroDesk");
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                return Path.Combine(dir, "host-config.ini");
+                try { if (!Directory.Exists(dir)) Directory.CreateDirectory(dir); } catch { }
+                return dir;
             }
+        }
+
+        public static string UpdatedFlagPath
+        {
+            get { return Path.Combine(SharedDataDir, "just_updated.txt"); }
+        }
+
+        private static string ConfigPath
+        {
+            get
+            {
+                string sharedFile = Path.Combine(SharedDataDir, "host-config.ini");
+                if (!File.Exists(sharedFile))
+                {
+                    MigrateLegacyUserConfigIfPresent(sharedFile);
+                }
+                return sharedFile;
+            }
+        }
+
+        private static void MigrateLegacyUserConfigIfPresent(string targetSharedFile)
+        {
+            try
+            {
+                // 1. Check current user's %APPDATA%\ZeroDesk\host-config.ini
+                string userFile = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "ZeroDesk", "host-config.ini");
+                if (File.Exists(userFile))
+                {
+                    File.Copy(userFile, targetSharedFile, false);
+                    return;
+                }
+
+                // 2. If running as SYSTEM service for the first time, preserve existing user's HostId & PIN
+                string usersRoot = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory), "Users");
+                if (Directory.Exists(usersRoot))
+                {
+                    foreach (string profileDir in Directory.GetDirectories(usersRoot))
+                    {
+                        string candidate = Path.Combine(profileDir, "AppData", "Roaming", "ZeroDesk", "host-config.ini");
+                        if (File.Exists(candidate))
+                        {
+                            File.Copy(candidate, targetSharedFile, false);
+                            return;
+                        }
+                    }
+                }
+            }
+            catch { }
         }
 
         public static HostConfig LoadOrCreate()

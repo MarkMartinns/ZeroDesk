@@ -20,6 +20,9 @@ namespace ZeroDeskHost
         private IntPtr _duplication = IntPtr.Zero;
         private IntPtr _stagingTex = IntPtr.Zero;
         private uint _stagingFormat;
+        private string _attachedDesktopName = "";
+        private bool _onSecureDesktop;
+        private int _lastDesktopCheckTick;
         private bool _disposed;
 
         // Cached GDI fallback buffers
@@ -85,8 +88,22 @@ namespace ZeroDeskHost
         [DllImport("user32.dll")]
         private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr OpenInputDesktop(uint dwFlags, bool fInherit, uint dwDesiredAccess);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetThreadDesktop(IntPtr hDesktop);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool CloseDesktop(IntPtr hDesktop);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool GetUserObjectInformationW(IntPtr hObj, int nIndex, byte[] pvInfo, int nLength, out int lpnLengthNeeded);
+
         private const uint SRCCOPY = 0x00CC0020;
         private const uint CAPTUREBLT = 0x40000000;
+        private const uint DESKTOP_READ_SWITCH = 0x01FF;
+        private const int UOI_NAME = 2;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
@@ -296,13 +313,74 @@ namespace ZeroDeskHost
             UsingDxgi = false;
         }
 
+        private static string GetDesktopName(IntPtr hDesk)
+        {
+            if (hDesk == IntPtr.Zero) return "";
+            try
+            {
+                byte[] buf = new byte[256];
+                int needed;
+                if (GetUserObjectInformationW(hDesk, UOI_NAME, buf, buf.Length, out needed) && needed >= 2)
+                {
+                    return System.Text.Encoding.Unicode.GetString(buf, 0, Math.Min(buf.Length, needed)).TrimEnd('\0');
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        /// <summary>
+        /// Checks if Windows switched to the UAC Secure Desktop / Lock Screen ("Winlogon") or back to "Default".
+        /// When running as SYSTEM service in Session 1, seamlessly attaches this capture thread to Winlogon so
+        /// UAC prompts ("Controle de Conta de Usuário") and Lock Screen render crystal clear!
+        /// </summary>
+        private void SyncCaptureThreadDesktop(bool forceCheck)
+        {
+            int now = Environment.TickCount;
+            if (!forceCheck && unchecked(now - _lastDesktopCheckTick) < 120) return;
+            _lastDesktopCheckTick = now;
+
+            IntPtr hInput = OpenInputDesktop(0, false, DESKTOP_READ_SWITCH);
+            if (hInput == IntPtr.Zero) return;
+            try
+            {
+                string name = GetDesktopName(hInput);
+                if (!string.Equals(name, _attachedDesktopName, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (SetThreadDesktop(hInput))
+                    {
+                        _attachedDesktopName = name;
+                        bool nowSecure = !string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase);
+                        if (nowSecure)
+                        {
+                            // On Winlogon / UAC Secure Desktop: GDI BitBlt directly on Winlogon desktop is 100% reliable!
+                            _onSecureDesktop = true;
+                            CleanupDxgi();
+                        }
+                        else
+                        {
+                            // Returned to normal Default desktop -> resume 60 FPS GPU DXGI!
+                            _onSecureDesktop = false;
+                            InitDxgi();
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                CloseDesktop(hInput);
+            }
+        }
+
         /// <summary>
         /// Captures the current screen into an NV12 byte buffer (size = OutputWidth * OutputHeight * 3 / 2).
         /// Returns true if a new frame (or GDI frame) was written, false if DXGI timed out with no screen change.
         /// </summary>
         public bool CaptureNV12(byte[] nv12Out, int timeoutMs, bool forceFrame)
         {
-            if (UsingDxgi)
+            SyncCaptureThreadDesktop(false);
+
+            if (UsingDxgi && !_onSecureDesktop)
             {
                 int res = CaptureDxgiToBgra(timeoutMs);
                 if (res == 1)
@@ -323,8 +401,9 @@ namespace ZeroDeskHost
                     CompositeCursorAndConvert(nv12Out);
                     return true;
                 }
-                // res < 0 -> ACCESS_LOST or error: re-init DXGI and fallback once to GDI
-                InitDxgi();
+                // res < 0 -> ACCESS_LOST (e.g. UAC Secure Desktop just popped up!): check desktop switch immediately!
+                SyncCaptureThreadDesktop(true);
+                if (!_onSecureDesktop) InitDxgi();
             }
 
             if (CaptureGdiToBgra()) _hasValidDesktopFrame = true;

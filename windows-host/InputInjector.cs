@@ -93,12 +93,19 @@ namespace ZeroDeskHost
         [DllImport("user32.dll", SetLastError = true)]
         private static extern bool CloseDesktop(IntPtr hDesktop);
 
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool GetUserObjectInformationW(IntPtr hObj, int nIndex, byte[] pvInfo, int nLength, out int lpnLengthNeeded);
+
+        [ThreadStatic]
+        private static string _threadDesktopName;
+
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
 
         public static bool TryGetNormalizedCursor(out ushort nx, out ushort ny)
         {
             nx = 32768; ny = 32768;
+            EnsureInputDesktop();
             POINT pt;
             if (!GetCursorPos(out pt)) return false;
             int sw = Math.Max(2, GetSystemMetrics(0));
@@ -110,6 +117,21 @@ namespace ZeroDeskHost
             return true;
         }
 
+        private static string ReadDesktopName(IntPtr hDesk)
+        {
+            try
+            {
+                byte[] buf = new byte[256];
+                int needed;
+                if (GetUserObjectInformationW(hDesk, 2, buf, buf.Length, out needed) && needed >= 2)
+                {
+                    return Encoding.Unicode.GetString(buf, 0, Math.Min(buf.Length, needed)).TrimEnd('\0');
+                }
+            }
+            catch { }
+            return "";
+        }
+
         private static void EnsureInputDesktop()
         {
             try
@@ -117,8 +139,21 @@ namespace ZeroDeskHost
                 IntPtr hDesk = OpenInputDesktop(0, false, 0x01FF);
                 if (hDesk != IntPtr.Zero)
                 {
-                    SetThreadDesktop(hDesk);
-                    CloseDesktop(hDesk);
+                    try
+                    {
+                        string name = ReadDesktopName(hDesk);
+                        if (!string.Equals(name, _threadDesktopName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (SetThreadDesktop(hDesk))
+                            {
+                                _threadDesktopName = name;
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        CloseDesktop(hDesk);
+                    }
                 }
             }
             catch { }
@@ -126,14 +161,9 @@ namespace ZeroDeskHost
 
         private static uint SafeSendInput(uint count, INPUT[] inputs)
         {
+            EnsureInputDesktop();
             int cbSize = Marshal.SizeOf(typeof(INPUT));
-            uint sent = SendInput(count, inputs, cbSize);
-            if (sent == 0)
-            {
-                EnsureInputDesktop();
-                sent = SendInput(count, inputs, cbSize);
-            }
-            return sent;
+            return SendInput(count, inputs, cbSize);
         }
 
         public static void HandleInputPacket(byte[] payload, int offset, int length)
@@ -237,6 +267,7 @@ namespace ZeroDeskHost
         public static void MouseMoveRel(short dx, short dy)
         {
             // Pixel-exact 1:1 linear movement (bypasses Windows EPP mouse acceleration leaps so remote trackpad + zoom feel silky smooth!)
+            EnsureInputDesktop();
             POINT pt;
             if (GetCursorPos(out pt))
             {

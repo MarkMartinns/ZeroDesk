@@ -129,9 +129,11 @@ namespace ZeroDeskHost
 
             var lblSub = new Label
             {
-                Text = "Intel Quick Sync H.264  •  Auto-Update Ativo  •  Sem VPN",
+                Text = ServiceHelper.IsRunningAsSystem()
+                    ? "Modo Serviço SYSTEM (UAC & Tela de Bloqueio Ativos)  •  Sem VPN"
+                    : "Intel Quick Sync H.264  •  Auto-Update Ativo  •  Sem VPN",
                 Font = new Font("Segoe UI", 8.8f),
-                ForeColor = TextSub,
+                ForeColor = ServiceHelper.IsRunningAsSystem() ? Accent : TextSub,
                 Location = new Point(24, 48),
                 AutoSize = true
             };
@@ -500,6 +502,21 @@ namespace ZeroDeskHost
             {
                 _reallyExit = true;
                 _trayIcon.Visible = false;
+                if (ServiceHelper.IsRunningAsSystem())
+                {
+                    // Stop SCM service cleanly so Windows doesn't auto-respawn worker when user explicitly exits
+                    try
+                    {
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "sc.exe",
+                            Arguments = "stop " + ZeroDeskWindowsService.ServiceNameConst,
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        });
+                    }
+                    catch { }
+                }
                 Application.Exit();
             });
 
@@ -716,6 +733,7 @@ namespace ZeroDeskHost
 
         private static bool IsAutoStartEnabled()
         {
+            if (ServiceHelper.IsServiceInstalled()) return true;
             try
             {
                 var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
@@ -748,21 +766,29 @@ namespace ZeroDeskHost
         {
             try
             {
-                // Prefer Windows Task Scheduler with /RL HIGHEST so elevated ZeroDeskHost auto-starts with ZERO UAC prompt
-                string args = enable
-                    ? "/Create /TN \"" + TaskName + "\" /TR \"\\\"" + Application.ExecutablePath + "\\\" --minimized\" /SC ONLOGON /RL HIGHEST /F"
-                    : "/Delete /TN \"" + TaskName + "\" /F";
-
-                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                if (enable)
                 {
-                    FileName = "schtasks.exe",
-                    Arguments = args,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                });
-                if (p != null) p.WaitForExit(3000);
+                    if (!ServiceHelper.IsServiceInstalled())
+                    {
+                        ServiceHelper.InstallAndStartService(Application.ExecutablePath);
+                    }
+                }
+                else
+                {
+                    if (ServiceHelper.IsServiceInstalled())
+                    {
+                        ServiceHelper.UninstallService();
+                    }
+                    var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "schtasks.exe",
+                        Arguments = "/Delete /TN \"" + TaskName + "\" /F",
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    if (p != null) p.WaitForExit(2500);
+                }
 
-                // Clean up legacy HKCU Run entry to avoid duplicate launch
                 using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
                 {
                     if (key != null) key.DeleteValue(RunValueName, false);

@@ -108,32 +108,70 @@ namespace ZeroDeskHost
             if (File.Exists(newPath)) File.Delete(newPath);
             File.Move(tmpPath, newPath);
 
-            // Create hidden self-replacing helper script that waits for our PID to exit, swaps EXE, and relaunches silently
+            // Create hidden self-replacing helper script supporting BOTH Windows Service (SYSTEM/UAC) and standalone modes
+            bool usingService = ServiceHelper.IsRunningAsSystem() || ServiceHelper.IsServiceRunning();
+            if (usingService)
+            {
+                try { File.WriteAllText(HostConfig.UpdatedFlagPath, remoteTag, Encoding.UTF8); } catch { }
+            }
+
             int pid = Process.GetCurrentProcess().Id;
             string scriptPath = Path.Combine(Path.GetTempPath(), "zerodesk_update_" + pid + ".cmd");
-            string script =
-                "@echo off\r\n" +
-                "setlocal\r\n" +
-                "set /a tries=0\r\n" +
-                ":waitloop\r\n" +
-                "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"" + pid + "\" >NUL\r\n" +
-                "if not errorlevel 1 (\r\n" +
-                "  set /a tries+=1\r\n" +
-                "  if %tries% LSS 30 (\r\n" +
-                "    ping 127.0.0.1 -n 2 >NUL\r\n" +
-                "    goto waitloop\r\n" +
-                "  )\r\n" +
-                "  taskkill /F /PID " + pid + " >NUL 2>&1\r\n" +
-                ")\r\n" +
-                "taskkill /F /IM cloudflared.exe >NUL 2>&1\r\n" +
-                "move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
-                "if errorlevel 1 (\r\n" +
-                "  ping 127.0.0.1 -n 2 >NUL\r\n" +
-                "  move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
-                ")\r\n" +
-                "ie4uinit.exe -show >NUL 2>&1\r\n" +
-                "start \"\" \"" + exePath + "\" --minimized --updated=" + remoteTag + "\r\n" +
-                "del \"%~f0\" >NUL 2>&1\r\n";
+            string script;
+            if (usingService)
+            {
+                script =
+                    "@echo off\r\n" +
+                    "setlocal\r\n" +
+                    "sc stop ZeroDeskService >NUL 2>&1\r\n" +
+                    "set /a tries=0\r\n" +
+                    ":waitloop\r\n" +
+                    "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"" + pid + "\" >NUL\r\n" +
+                    "if not errorlevel 1 (\r\n" +
+                    "  set /a tries+=1\r\n" +
+                    "  if %tries% LSS 25 (\r\n" +
+                    "    ping 127.0.0.1 -n 2 >NUL\r\n" +
+                    "    goto waitloop\r\n" +
+                    "  )\r\n" +
+                    "  taskkill /F /PID " + pid + " >NUL 2>&1\r\n" +
+                    ")\r\n" +
+                    "taskkill /F /IM cloudflared.exe >NUL 2>&1\r\n" +
+                    "ping 127.0.0.1 -n 2 >NUL\r\n" +
+                    "move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
+                    "if errorlevel 1 (\r\n" +
+                    "  ping 127.0.0.1 -n 2 >NUL\r\n" +
+                    "  move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
+                    ")\r\n" +
+                    "ie4uinit.exe -show >NUL 2>&1\r\n" +
+                    "sc start ZeroDeskService >NUL 2>&1\r\n" +
+                    "del \"%~f0\" >NUL 2>&1\r\n";
+            }
+            else
+            {
+                script =
+                    "@echo off\r\n" +
+                    "setlocal\r\n" +
+                    "set /a tries=0\r\n" +
+                    ":waitloop\r\n" +
+                    "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find /I \"" + pid + "\" >NUL\r\n" +
+                    "if not errorlevel 1 (\r\n" +
+                    "  set /a tries+=1\r\n" +
+                    "  if %tries% LSS 30 (\r\n" +
+                    "    ping 127.0.0.1 -n 2 >NUL\r\n" +
+                    "    goto waitloop\r\n" +
+                    "  )\r\n" +
+                    "  taskkill /F /PID " + pid + " >NUL 2>&1\r\n" +
+                    ")\r\n" +
+                    "taskkill /F /IM cloudflared.exe >NUL 2>&1\r\n" +
+                    "move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
+                    "if errorlevel 1 (\r\n" +
+                    "  ping 127.0.0.1 -n 2 >NUL\r\n" +
+                    "  move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
+                    ")\r\n" +
+                    "ie4uinit.exe -show >NUL 2>&1\r\n" +
+                    "start \"\" \"" + exePath + "\" --minimized --updated=" + remoteTag + "\r\n" +
+                    "del \"%~f0\" >NUL 2>&1\r\n";
+            }
 
             File.WriteAllText(scriptPath, script, Encoding.ASCII);
 

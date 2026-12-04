@@ -349,9 +349,9 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             qualityPreset = (qualityPreset + 1) % 3
             client?.sendQualityPreset(qualityPreset)
             btnQuality.text = when (qualityPreset) {
-                0 -> "60fps"
-                1 -> "720p"
-                else -> "4G"
+                0 -> "⚡ 60fps"
+                1 -> "📺 720p"
+                else -> "📶 4G"
             }
         }
 
@@ -694,9 +694,9 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             if (qualityPreset != 0) {
                 client?.sendQualityPreset(qualityPreset)
                 btnQuality.text = when (qualityPreset) {
-                    1 -> "720p"
-                    2 -> "4G"
-                    else -> "60fps"
+                    1 -> "📺 720p"
+                    2 -> "📶 4G"
+                    else -> "⚡ 60fps"
                 }
             }
             updateTelemetryLabel()
