@@ -1,0 +1,494 @@
+package com.zerodesk.app
+
+import android.content.Context
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.KeyEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+
+class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallbacks {
+
+    private lateinit var host: SavedHost
+    private lateinit var store: HostStore
+
+    private lateinit var surfaceVideo: SurfaceView
+    private lateinit var touchOverlay: View
+    private lateinit var hiddenInput: EditText
+    private lateinit var hudButtonsGroup: LinearLayout
+    private lateinit var txtHudTelemetry: TextView
+    private lateinit var btnMode: TextView
+    private lateinit var btnAudio: TextView
+    private lateinit var btnQuality: TextView
+    private lateinit var shortcutsBar: HorizontalScrollView
+    private lateinit var shortcutsRow: LinearLayout
+    private lateinit var connectingOverlay: LinearLayout
+    private lateinit var progressConnect: ProgressBar
+    private lateinit var txtConnectStatus: TextView
+
+    private lateinit var touchController: TouchController
+    private var decoder: VideoDecoder? = null
+    private var audioPlayer: AudioPlayer? = null
+    private var client: ZeroDeskClient? = null
+
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var surfaceReady = false
+    private var encWidth = 1366
+    private var encHeight = 768
+    private var activeTransport = ""
+    private var lastRttMs = 0L
+    private var fpsCounter = 0
+    private var lastFpsValue = 0
+    private var qualityPreset = 0 // 0=60fps Ultra, 1=720p 60fps, 2=540p 30fps
+    private var audioEnabled = true
+    private var hudExpanded = true
+    private var ignoreTextChange = false
+
+    // Sticky modifier state (Ctrl, Alt, Shift, Win)
+    private val activeModifiers = mutableMapOf<Int, Boolean>()
+    private val modifierViews = mutableMapOf<Int, TextView>()
+
+    private val fpsTicker = object : Runnable {
+        override fun run() {
+            lastFpsValue = fpsCounter
+            fpsCounter = 0
+            updateTelemetryLabel()
+            uiHandler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_remote)
+        enterImmersiveMode()
+
+        store = HostStore(this)
+        host = SavedHost(
+            hostId = intent.getStringExtra("hostId") ?: "",
+            name = intent.getStringExtra("name") ?: "Notebook",
+            pin = intent.getStringExtra("pin") ?: "",
+            lastLanIp = intent.getStringExtra("lanIp") ?: "",
+            tcpPort = intent.getIntExtra("tcpPort", 59000),
+            udpPort = intent.getIntExtra("udpPort", 59001)
+        )
+
+        surfaceVideo = findViewById(R.id.surfaceVideo)
+        touchOverlay = findViewById(R.id.touchOverlay)
+        hiddenInput = findViewById(R.id.hiddenKeyboardInput)
+        hudButtonsGroup = findViewById(R.id.hudButtonsGroup)
+        txtHudTelemetry = findViewById(R.id.txtHudTelemetry)
+        btnMode = findViewById(R.id.btnMode)
+        btnAudio = findViewById(R.id.btnAudio)
+        btnQuality = findViewById(R.id.btnQuality)
+        shortcutsBar = findViewById(R.id.shortcutsBar)
+        shortcutsRow = findViewById(R.id.shortcutsRow)
+        connectingOverlay = findViewById(R.id.connectingOverlay)
+        progressConnect = findViewById(R.id.progressConnect)
+        txtConnectStatus = findViewById(R.id.txtConnectStatus)
+
+        touchController = TouchController(surfaceVideo) { payload, reliable ->
+            client?.sendInput(payload, reliable)
+        }
+        touchOverlay.setOnTouchListener { v, ev -> touchController.onTouch(v, ev) }
+
+        setupHudControls()
+        setupShortcutsBar()
+        setupKeyboardCapture()
+
+        decoder = VideoDecoder(
+            onVideoSizeChanged = { w, h ->
+                runOnUiThread { adjustSurfaceAspect(w, h) }
+            },
+            onFrameRendered = {
+                fpsCounter++
+            }
+        )
+        audioPlayer = AudioPlayer()
+        surfaceVideo.holder.addCallback(this)
+
+        findViewById<Button>(R.id.btnCancelConnect).setOnClickListener { finish() }
+
+        client = ZeroDeskClient(host, this)
+        client?.start()
+        uiHandler.postDelayed(fpsTicker, 1000)
+    }
+
+    private fun enterImmersiveMode() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                )
+        }
+    }
+
+    private fun setupHudControls() {
+        findViewById<TextView>(R.id.btnHudCollapse).setOnClickListener {
+            hudExpanded = !hudExpanded
+            hudButtonsGroup.visibility = if (hudExpanded) View.VISIBLE else View.GONE
+        }
+
+        btnMode.setOnClickListener {
+            if (touchController.mode == TouchController.Mode.TRACKPAD) {
+                touchController.mode = TouchController.Mode.DIRECT
+                btnMode.text = "Toque"
+                btnMode.isSelected = true
+                btnMode.setTextColor(Color.parseColor("#071318"))
+            } else {
+                touchController.mode = TouchController.Mode.TRACKPAD
+                btnMode.text = "Trackpad"
+                btnMode.isSelected = false
+                btnMode.setTextColor(Color.parseColor("#F1F5F9"))
+            }
+        }
+
+        findViewById<TextView>(R.id.btnKeyboard).setOnClickListener {
+            toggleSoftKeyboard()
+        }
+
+        findViewById<TextView>(R.id.btnShortcuts).setOnClickListener { v ->
+            val show = shortcutsBar.visibility != View.VISIBLE
+            shortcutsBar.visibility = if (show) View.VISIBLE else View.GONE
+            v.isSelected = show
+            (v as TextView).setTextColor(if (show) Color.parseColor("#071318") else Color.parseColor("#F1F5F9"))
+        }
+
+        btnAudio.setOnClickListener {
+            audioEnabled = !audioEnabled
+            audioPlayer?.muted = !audioEnabled
+            client?.sendAudioToggle(audioEnabled)
+            btnAudio.text = if (audioEnabled) "Som ON" else "Mudo"
+        }
+
+        btnQuality.setOnClickListener {
+            qualityPreset = (qualityPreset + 1) % 3
+            client?.sendQualityPreset(qualityPreset)
+            btnQuality.text = when (qualityPreset) {
+                0 -> "60 FPS"
+                1 -> "720p"
+                else -> "4G 30"
+            }
+        }
+
+        findViewById<TextView>(R.id.btnResetZoom).setOnClickListener {
+            touchController.resetZoom()
+        }
+
+        findViewById<TextView>(R.id.btnDisconnect).setOnClickListener {
+            finish()
+        }
+    }
+
+    private fun setupShortcutsBar() {
+        val density = resources.displayMetrics.density
+        fun addBtn(label: String, isStickyMod: Boolean = false, modVk: Int = 0, onClick: () -> Unit) {
+            val tv = TextView(this).apply {
+                text = label
+                setTextColor(Color.parseColor("#F1F5F9"))
+                textSize = 12f
+                setBackgroundResource(R.drawable.bg_key_btn)
+                val padH = (11 * density).toInt()
+                val padV = (7 * density).toInt()
+                setPadding(padH, padV, padH, padV)
+                val lp = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                lp.marginEnd = (6 * density).toInt()
+                layoutParams = lp
+                setOnClickListener { onClick() }
+            }
+            if (isStickyMod) {
+                modifierViews[modVk] = tv
+                activeModifiers[modVk] = false
+            }
+            shortcutsRow.addView(tv)
+        }
+
+        fun toggleMod(vk: Int) {
+            val next = !(activeModifiers[vk] ?: false)
+            activeModifiers[vk] = next
+            modifierViews[vk]?.let { tv ->
+                tv.isSelected = next
+                tv.setTextColor(if (next) Color.parseColor("#071318") else Color.parseColor("#F1F5F9"))
+            }
+            client?.sendInput(Protocol.keyVk(vk, next), true)
+        }
+
+        fun tapVk(vk: Int, ext: Boolean = false) {
+            client?.sendInput(Protocol.keyVk(vk, true, ext), true)
+            uiHandler.postDelayed({
+                client?.sendInput(Protocol.keyVk(vk, false, ext), true)
+                releaseAllStickyModifiers()
+            }, 35)
+        }
+
+        // Sticky modifiers
+        addBtn("Ctrl", true, 0x11) { toggleMod(0x11) }
+        addBtn("Alt", true, 0x12) { toggleMod(0x12) }
+        addBtn("Shift", true, 0x10) { toggleMod(0x10) }
+        addBtn("Win", true, 0x5B) { toggleMod(0x5B) }
+
+        // Instant combos & common keys
+        addBtn("Esc") { tapVk(0x1B) }
+        addBtn("Tab") { tapVk(0x09) }
+        addBtn("Alt+Tab") { client?.sendInput(Protocol.keyCombo(0x12, 0x09), true) }
+        addBtn("Win") { tapVk(0x5B, true) }
+        addBtn("Ctrl+C") { client?.sendInput(Protocol.keyCombo(0x11, 0x43), true) }
+        addBtn("Ctrl+V") { client?.sendInput(Protocol.keyCombo(0x11, 0x56), true) }
+        addBtn("Ctrl+Z") { client?.sendInput(Protocol.keyCombo(0x11, 0x5A), true) }
+        addBtn("Ctrl+A") { client?.sendInput(Protocol.keyCombo(0x11, 0x41), true) }
+        addBtn("Alt+F4") { client?.sendInput(Protocol.keyCombo(0x12, 0x73), true) }
+        addBtn("Del") { tapVk(0x2E, true) }
+        addBtn("←") { tapVk(0x25, true) }
+        addBtn("↑") { tapVk(0x26, true) }
+        addBtn("↓") { tapVk(0x28, true) }
+        addBtn("→") { tapVk(0x27, true) }
+        addBtn("Home") { tapVk(0x24, true) }
+        addBtn("End") { tapVk(0x23, true) }
+        addBtn("PgUp") { tapVk(0x21, true) }
+        addBtn("PgDn") { tapVk(0x22, true) }
+        for (f in 1..12) {
+            val vk = 0x70 + (f - 1)
+            addBtn("F$f") { tapVk(vk) }
+        }
+    }
+
+    private fun releaseAllStickyModifiers() {
+        for ((vk, active) in activeModifiers) {
+            if (active) {
+                activeModifiers[vk] = false
+                modifierViews[vk]?.let { tv ->
+                    tv.isSelected = false
+                    tv.setTextColor(Color.parseColor("#F1F5F9"))
+                }
+                client?.sendInput(Protocol.keyVk(vk, false), true)
+            }
+        }
+    }
+
+    private fun setupKeyboardCapture() {
+        // Keep a sentinel space so Backspace always triggers deletion cleanly on all Android IMEs
+        ignoreTextChange = true
+        hiddenInput.setText(" ")
+        hiddenInput.setSelection(1)
+        ignoreTextChange = false
+
+        hiddenInput.setOnKeyListener { _, keyCode, event ->
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DEL -> {
+                        sendTapVk(0x08) // VK_BACK
+                        return@setOnKeyListener true
+                    }
+                    KeyEvent.KEYCODE_ENTER -> {
+                        sendTapVk(0x0D) // VK_RETURN
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
+        }
+
+        hiddenInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (ignoreTextChange) return
+                val cur = s?.toString() ?: ""
+                if (cur.isEmpty()) {
+                    // User hit Backspace on our sentinel space
+                    sendTapVk(0x08)
+                } else {
+                    // Extract typed text beyond leading sentinel space
+                    val typed = if (cur.startsWith(" ")) cur.substring(1) else cur
+                    if (typed.isNotEmpty()) {
+                        val hasMod = activeModifiers.values.any { it }
+                        if (hasMod && typed.length == 1 && typed[0].isLetterOrDigit()) {
+                            val vk = typed[0].uppercaseChar().code
+                            sendTapVk(vk)
+                            releaseAllStickyModifiers()
+                        } else {
+                            client?.sendInput(Protocol.keyUnicode(typed), true)
+                        }
+                    }
+                }
+                ignoreTextChange = true
+                hiddenInput.setText(" ")
+                hiddenInput.setSelection(1)
+                ignoreTextChange = false
+            }
+        })
+    }
+
+    private fun sendTapVk(vk: Int) {
+        client?.sendInput(Protocol.keyVk(vk, true), true)
+        uiHandler.postDelayed({ client?.sendInput(Protocol.keyVk(vk, false), true) }, 25)
+    }
+
+    private fun toggleSoftKeyboard() {
+        hiddenInput.requestFocus()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+    }
+
+    private fun adjustSurfaceAspect(videoW: Int, videoH: Int) {
+        if (videoW <= 0 || videoH <= 0) return
+        val parent = findViewById<View>(R.id.rootRemote)
+        val pw = parent.width
+        val ph = parent.height
+        if (pw <= 0 || ph <= 0) return
+
+        val videoAspect = videoW.toFloat() / videoH.toFloat()
+        val parentAspect = pw.toFloat() / ph.toFloat()
+        val lp = surfaceVideo.layoutParams
+        if (parentAspect > videoAspect) {
+            lp.height = ph
+            lp.width = (ph * videoAspect).toInt()
+        } else {
+            lp.width = pw
+            lp.height = (pw / videoAspect).toInt()
+        }
+        surfaceVideo.layoutParams = lp
+    }
+
+    private fun updateTelemetryLabel() {
+        if (activeTransport.isNotEmpty()) {
+            val rttStr = if (lastRttMs > 0) "${lastRttMs}ms" else "--"
+            txtHudTelemetry.text = "$activeTransport • ${lastFpsValue}fps • $rttStr"
+        }
+    }
+
+    // === SurfaceHolder.Callback ===
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        surfaceReady = true
+        decoder?.start(holder.surface, encWidth, encHeight)
+        client?.requestKeyframe()
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceReady = false
+        decoder?.release()
+    }
+
+    // === ClientCallbacks ===
+
+    override fun onStatus(message: String) {
+        runOnUiThread {
+            txtConnectStatus.text = message
+        }
+    }
+
+    override fun onConnected(
+        transportLabel: String,
+        screenW: Int,
+        screenH: Int,
+        encW: Int,
+        encH: Int,
+        audioOn: Boolean,
+        discoveredLanIp: String?
+    ) {
+        if (!discoveredLanIp.isNullOrBlank() && discoveredLanIp != host.lastLanIp) {
+            store.saveOrUpdate(host.copy(lastLanIp = discoveredLanIp))
+        }
+        runOnUiThread {
+            activeTransport = transportLabel
+            touchController.screenWidth = screenW
+            touchController.screenHeight = screenH
+            encWidth = encW
+            encHeight = encH
+            audioEnabled = audioOn
+            audioPlayer?.muted = !audioOn
+            btnAudio.text = if (audioOn) "Som ON" else "Mudo"
+            connectingOverlay.visibility = View.GONE
+            adjustSurfaceAspect(encW, encH)
+            if (surfaceReady) {
+                decoder?.reconfigure(encW, encH)
+                client?.requestKeyframe()
+            }
+            updateTelemetryLabel()
+        }
+    }
+
+    override fun onScreenInfo(screenW: Int, screenH: Int, encW: Int, encH: Int) {
+        runOnUiThread {
+            touchController.screenWidth = screenW
+            touchController.screenHeight = screenH
+            encWidth = encW
+            encHeight = encH
+            adjustSurfaceAspect(encW, encH)
+            if (surfaceReady) {
+                decoder?.reconfigure(encW, encH)
+                client?.requestKeyframe()
+            }
+        }
+    }
+
+    override fun onVideoFrame(data: ByteArray, isKeyframe: Boolean) {
+        decoder?.decodeFrame(data, isKeyframe)
+    }
+
+    override fun onAudioPacket(data: ByteArray) {
+        audioPlayer?.playAdpcmPacket(data)
+    }
+
+    override fun onTelemetry(rttMs: Long) {
+        lastRttMs = rttMs
+        runOnUiThread { updateTelemetryLabel() }
+    }
+
+    override fun onError(reason: String) {
+        runOnUiThread {
+            connectingOverlay.visibility = View.VISIBLE
+            progressConnect.visibility = View.GONE
+            txtConnectStatus.text = reason
+        }
+    }
+
+    override fun onDisconnected() {
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                connectingOverlay.visibility = View.VISIBLE
+                progressConnect.visibility = View.GONE
+                txtConnectStatus.text = "Conexão encerrada pelo notebook."
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        uiHandler.removeCallbacks(fpsTicker)
+        releaseAllStickyModifiers()
+        client?.disconnect()
+        decoder?.release()
+        audioPlayer?.release()
+        super.onDestroy()
+    }
+}

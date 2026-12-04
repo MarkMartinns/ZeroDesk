@@ -1,0 +1,29 @@
+# Local build tools & downloaded SDK/Gradle cache
+.tools/
+
+# Compiled binaries (distributed via GitHub Releases)
+dist/
+
+# Android / Gradle build outputs & local environment
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+android-app/*.iml
+
+# Signing keys (NEVER commit private keystores)
+*.jks
+*.keystore
+
+# Windows host temporary build artifacts
+windows-host/*.exe
+windows-host/*.pdb
+windows-host/_*.cs
+windows-host/bin/
+windows-host/obj/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
