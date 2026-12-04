@@ -33,7 +33,7 @@ namespace ZeroDeskHost
         private static readonly Color TextSub = Color.FromArgb(148, 160, 184);
         private static readonly Color BorderCol = Color.FromArgb(42, 49, 72);
 
-        public TrayUI(HostConfig cfg, NetworkServer server, bool startMinimized)
+        public TrayUI(HostConfig cfg, NetworkServer server, bool startMinimized, string updatedToVersion)
         {
             _cfg = cfg;
             _server = server;
@@ -86,6 +86,22 @@ namespace ZeroDeskHost
                 this.WindowState = FormWindowState.Minimized;
                 this.ShowInTaskbar = false;
                 this.Load += (s, e) => this.Hide();
+            }
+
+            if (!string.IsNullOrEmpty(updatedToVersion))
+            {
+                string verLabel = updatedToVersion.StartsWith("v", StringComparison.OrdinalIgnoreCase)
+                    ? updatedToVersion
+                    : "v" + updatedToVersion;
+                var popupTimer = new System.Windows.Forms.Timer { Interval = 450 };
+                popupTimer.Tick += (s, e) =>
+                {
+                    popupTimer.Stop();
+                    popupTimer.Dispose();
+                    ShowToast("ZeroDesk atualizado automaticamente para " + verLabel + "!");
+                    ShowUpdatedPopup(verLabel);
+                };
+                popupTimer.Start();
             }
         }
 
@@ -497,12 +513,80 @@ namespace ZeroDeskHost
             _trayIcon.DoubleClick += (s, e) => RestoreFromTray();
         }
 
+        public void RestoreFromTraySafe()
+        {
+            BeginInvokeSafe(() => RestoreFromTray());
+        }
+
+        public void ShowUpdateProgressToast(string msg)
+        {
+            BeginInvokeSafe(() => ShowToast(msg));
+        }
+
         private void RestoreFromTray()
         {
             this.ShowInTaskbar = true;
             this.Show();
             this.WindowState = FormWindowState.Normal;
+            this.TopMost = true;
             this.Activate();
+            this.TopMost = false;
+        }
+
+        private void ShowUpdatedPopup(string versionLabel)
+        {
+            try
+            {
+                using (var dlg = new Form())
+                {
+                    dlg.Text = "ZeroDesk Atualizado";
+                    dlg.Icon = this.Icon;
+                    dlg.Size = new Size(440, 220);
+                    dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                    dlg.MaximizeBox = false;
+                    dlg.MinimizeBox = false;
+                    dlg.StartPosition = FormStartPosition.CenterScreen;
+                    dlg.TopMost = true;
+                    dlg.BackColor = BgDark;
+                    dlg.ForeColor = TextMain;
+                    dlg.Font = new Font("Segoe UI", 9.5f);
+
+                    dlg.Controls.Add(new Label
+                    {
+                        Text = "⚡ ZeroDesk atualizado para " + versionLabel + "!",
+                        Font = new Font("Segoe UI Semibold", 13.5f),
+                        ForeColor = Accent,
+                        Location = new Point(22, 20),
+                        AutoSize = true
+                    });
+
+                    dlg.Controls.Add(new Label
+                    {
+                        Text = "A atualização automática foi instalada com sucesso.\n\nO ZeroDesk Host já está ativo em segundo plano na bandeja do sistema e pronto para receber conexões remotas.",
+                        Font = new Font("Segoe UI", 9.3f),
+                        ForeColor = TextSub,
+                        Location = new Point(22, 56),
+                        Size = new Size(384, 72)
+                    });
+
+                    var btnOpen = MakeFlatButton("Abrir Painel", new Point(22, 136), new Size(165, 36), Accent);
+                    btnOpen.ForeColor = Color.FromArgb(7, 19, 24);
+                    btnOpen.Click += (s, e) =>
+                    {
+                        dlg.Close();
+                        RestoreFromTray();
+                    };
+                    dlg.Controls.Add(btnOpen);
+
+                    var btnOk = MakeFlatButton("OK (Continuar em 2º plano)", new Point(198, 136), new Size(206, 36), Color.FromArgb(30, 41, 59));
+                    btnOk.Click += (s, e) => dlg.Close();
+                    dlg.Controls.Add(btnOk);
+
+                    dlg.AcceptButton = btnOk;
+                    dlg.ShowDialog();
+                }
+            }
+            catch { }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)

@@ -125,13 +125,14 @@ namespace ZeroDeskHost
                 "  )\r\n" +
                 "  taskkill /F /PID " + pid + " >NUL 2>&1\r\n" +
                 ")\r\n" +
+                "taskkill /F /IM cloudflared.exe >NUL 2>&1\r\n" +
                 "move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
                 "if errorlevel 1 (\r\n" +
                 "  ping 127.0.0.1 -n 2 >NUL\r\n" +
                 "  move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
                 ")\r\n" +
                 "ie4uinit.exe -show >NUL 2>&1\r\n" +
-                "start \"\" \"" + exePath + "\" --minimized\r\n" +
+                "start \"\" \"" + exePath + "\" --minimized --updated=" + remoteTag + "\r\n" +
                 "del \"%~f0\" >NUL 2>&1\r\n";
 
             File.WriteAllText(scriptPath, script, Encoding.ASCII);

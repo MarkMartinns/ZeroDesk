@@ -29,6 +29,30 @@ namespace ZeroDeskHost
         private static extern uint timeBeginPeriod(uint uPeriod);
         [DllImport("winmm.dll")]
         private static extern uint timeEndPeriod(uint uPeriod);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
+        private const uint HANDLE_FLAG_INHERIT = 1;
+
+        private static void PreventHandleInheritance(Socket s)
+        {
+            try
+            {
+                if (s != null) SetHandleInformation(s.Handle, HANDLE_FLAG_INHERIT, 0);
+            }
+            catch { }
+        }
+
+        private static void KillOrphanedCloudflared()
+        {
+            try
+            {
+                foreach (var p in Process.GetProcessesByName("cloudflared"))
+                {
+                    try { p.Kill(); p.WaitForExit(1000); } catch { }
+                }
+            }
+            catch { }
+        }
 
         private readonly HostConfig _cfg;
         private TcpListener _tcpListener;
@@ -77,13 +101,84 @@ namespace ZeroDeskHost
             _stop = false;
 
             // 1. Bind TCP listener (Raw LAN TCP + WebSocket Tunnel auto-detect on same port!)
-            _tcpListener = new TcpListener(IPAddress.Any, _cfg.TcpPort);
-            _tcpListener.Start();
+            // Prevent socket inheritance so child processes (e.g. cloudflared.exe) can NEVER hold port 59000 after restart!
+            bool tcpBound = false;
+            int desiredTcp = _cfg.TcpPort > 0 ? _cfg.TcpPort : 59000;
+            for (int attempt = 0; attempt < 6 && !tcpBound; attempt++)
+            {
+                try
+                {
+                    var tl = new TcpListener(IPAddress.Any, desiredTcp);
+                    tl.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    tl.Start();
+                    PreventHandleInheritance(tl.Server);
+                    _tcpListener = tl;
+                    _cfg.TcpPort = desiredTcp;
+                    tcpBound = true;
+                }
+                catch (SocketException)
+                {
+                    if (attempt == 0) KillOrphanedCloudflared();
+                    Thread.Sleep(350);
+                }
+            }
+            if (!tcpBound)
+            {
+                // Fallback to next available port (59003..59025) so ZeroDesk NEVER crashes on startup!
+                for (int p = 59003; p <= 59025 && !tcpBound; p++)
+                {
+                    try
+                    {
+                        var tl = new TcpListener(IPAddress.Any, p);
+                        tl.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                        tl.Start();
+                        PreventHandleInheritance(tl.Server);
+                        _tcpListener = tl;
+                        _cfg.TcpPort = p;
+                        tcpBound = true;
+                    }
+                    catch { }
+                }
+            }
+            if (!tcpBound)
+            {
+                var tl = new TcpListener(IPAddress.Any, 0);
+                tl.Start();
+                PreventHandleInheritance(tl.Server);
+                _tcpListener = tl;
+                _cfg.TcpPort = ((IPEndPoint)tl.LocalEndpoint).Port;
+            }
             _tcpAcceptThread = new Thread(TcpAcceptLoop) { IsBackground = true, Name = "ZeroDesk-TcpAccept" };
             _tcpAcceptThread.Start();
 
-            // 2. Bind UDP media + STUN socket
-            _udpMedia = new UdpClient(_cfg.UdpPort);
+            // 2. Bind UDP media + STUN socket (non-inheritable + automatic retry/fallback)
+            bool udpBound = false;
+            int desiredUdp = _cfg.UdpPort > 0 ? _cfg.UdpPort : 59001;
+            for (int attempt = 0; attempt < 5 && !udpBound; attempt++)
+            {
+                try
+                {
+                    var uc = new UdpClient();
+                    uc.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    uc.Client.Bind(new IPEndPoint(IPAddress.Any, desiredUdp));
+                    PreventHandleInheritance(uc.Client);
+                    _udpMedia = uc;
+                    _cfg.UdpPort = desiredUdp;
+                    udpBound = true;
+                }
+                catch (SocketException)
+                {
+                    if (attempt == 0) KillOrphanedCloudflared();
+                    Thread.Sleep(300);
+                }
+            }
+            if (!udpBound)
+            {
+                var uc = new UdpClient(0);
+                PreventHandleInheritance(uc.Client);
+                _udpMedia = uc;
+                _cfg.UdpPort = ((IPEndPoint)uc.Client.LocalEndPoint).Port;
+            }
             _udpMedia.Client.SendBufferSize = 512 * 1024;
             _udpMedia.Client.ReceiveBufferSize = 512 * 1024;
             try
@@ -103,6 +198,7 @@ namespace ZeroDeskHost
                 _udpDiscovery = new UdpClient();
                 _udpDiscovery.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
                 _udpDiscovery.Client.Bind(new IPEndPoint(IPAddress.Any, _cfg.DiscoveryPort));
+                PreventHandleInheritance(_udpDiscovery.Client);
                 _discThread = new Thread(DiscoveryLoop) { IsBackground = true, Name = "ZeroDesk-Discovery" };
                 _discThread.Start();
             }

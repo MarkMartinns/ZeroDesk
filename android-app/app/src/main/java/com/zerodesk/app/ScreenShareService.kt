@@ -457,6 +457,8 @@ class ScreenShareService : Service() {
                 activeTcpOut = out
             }
             emitStatus("● Conectado via Wi-Fi (${sock.inetAddress.hostAddress})")
+            ZeroDeskAccessibilityService.instance?.showCursorAtCenter()
+            sendCursorPosition(out, null, 0L)
             requestEncoderKeyframe()
 
             sock.soTimeout = 15000
@@ -628,6 +630,8 @@ class ScreenShareService : Service() {
                     sendUdpPacket(us, peer, newTok, Protocol.MSG_AUTH_OK, 0, 0, 0, 1, ok, 0, ok.size, null)
                     sendUdpPacket(us, peer, newTok, Protocol.MSG_AUTH_OK, 0, 0, 0, 1, ok, 0, ok.size, null)
                     emitStatus("● Conectado via P2P UDP (${peer.address.hostAddress})")
+                    ZeroDeskAccessibilityService.instance?.showCursorAtCenter()
+                    sendCursorPosition(null, peer, newTok)
                     requestEncoderKeyframe()
                     continue
                 }
@@ -657,6 +661,9 @@ class ScreenShareService : Service() {
         when (mt) {
             Protocol.MSG_INPUT -> {
                 ZeroDeskAccessibilityService.instance?.handleInputPacket(pay)
+                if (pay.isNotEmpty() && (pay[0] == Protocol.INPUT_MOUSE_MOVE_REL || pay[0] == Protocol.INPUT_MOUSE_MOVE_ABS)) {
+                    sendCursorPosition(tcpOut, udpPeer, udpTok)
+                }
             }
             Protocol.MSG_REQ_IDR -> {
                 requestEncoderKeyframe()
@@ -672,6 +679,26 @@ class ScreenShareService : Service() {
                 } else if (udpPeer != null) {
                     udpSocket?.let { sendUdpPacket(it, udpPeer, udpTok, Protocol.MSG_PONG, 0, fid, 0, 1, pay, 0, pay.size, null) }
                 }
+            }
+        }
+    }
+
+    private fun sendCursorPosition(tcpOut: OutputStream?, udpPeer: InetSocketAddress?, udpTok: Long) {
+        val pos = ZeroDeskAccessibilityService.instance?.getNormalizedCursor() ?: return
+        val cp = ByteArray(5)
+        cp[0] = Protocol.CTRL_CURSOR_POS
+        Protocol.writeU16(cp, 1, pos.first)
+        Protocol.writeU16(cp, 3, pos.second)
+        if (tcpOut != null) {
+            try {
+                synchronized(tcpWriteLock) {
+                    tcpOut.write(Protocol.buildStreamFrame(Protocol.MSG_CTRL, 0, 0, cp))
+                    tcpOut.flush()
+                }
+            } catch (_: Exception) {}
+        } else if (udpPeer != null) {
+            udpSocket?.let {
+                sendUdpPacket(it, udpPeer, udpTok, Protocol.MSG_CTRL, Protocol.FLAG_ENCRYPTED, 0, 0, 1, cp, 0, cp.size, activeStreamKey)
             }
         }
     }
@@ -748,6 +775,7 @@ class ScreenShareService : Service() {
         activeUdpPeer = null
         activeUdpToken = 0L
         activeStreamKey = null
+        ZeroDeskAccessibilityService.instance?.hideCursor()
         if (!stopped.get()) emitStatus("Ativo • Aguardando conexão (Wi-Fi / P2P)")
     }
 
