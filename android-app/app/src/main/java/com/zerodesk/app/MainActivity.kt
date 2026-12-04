@@ -69,9 +69,6 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, ShareScreenActivity::class.java))
         }
 
-        // Keep ZeroDesk running lightly in background & start automatically on Android boot
-        BackgroundHostService.ensureRunning(this)
-
         // Silent background check against GitHub Releases on launch
         AppUpdater.checkForUpdate(this, userInitiated = false)
 

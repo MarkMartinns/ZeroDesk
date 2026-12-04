@@ -8,10 +8,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
 import android.view.View
 import android.widget.Button
 import android.widget.SeekBar
@@ -90,49 +87,6 @@ class SettingsActivity : AppCompatActivity() {
         btnQ0.setOnClickListener { prefs.defaultQuality = 0; refreshQualityButtons() }
         btnQ1.setOnClickListener { prefs.defaultQuality = 1; refreshQualityButtons() }
         btnQ2.setOnClickListener { prefs.defaultQuality = 2; refreshQualityButtons() }
-
-        // Auto-start & background standby switch
-        val swBg = findViewById<SwitchCompat>(R.id.switchAutoStartBg)
-        swBg.isChecked = prefs.autoStartBackground
-        swBg.setOnCheckedChangeListener { _, isChecked ->
-            prefs.autoStartBackground = isChecked
-            if (isChecked) {
-                BackgroundHostService.ensureRunning(this)
-                Toast.makeText(this, "Segundo plano & inicialização automática ativados!", Toast.LENGTH_SHORT).show()
-            } else {
-                BackgroundHostService.stop(this)
-                Toast.makeText(this, "Segundo plano desativado.", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        // Ignore battery optimizations button
-        val btnBattery = findViewById<Button>(R.id.btnIgnoreBattery)
-        fun refreshBatteryBtn() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                if (pm.isIgnoringBatteryOptimizations(packageName)) {
-                    btnBattery.text = "✓ Otimização de bateria já desativada"
-                    btnBattery.setTextColor(Color.parseColor("#00E5A0"))
-                }
-            }
-        }
-        refreshBatteryBtn()
-        btnBattery.setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                try {
-                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                    startActivity(intent)
-                } catch (_: Exception) {
-                    try {
-                        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    } catch (_: Exception) {
-                        Toast.makeText(this, "Ajuste em Configurações > Bateria > ZeroDesk > Sem restrições.", Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }
 
         // Support copy buttons
         findViewById<View>(R.id.rowCopyUsdt).setOnClickListener {

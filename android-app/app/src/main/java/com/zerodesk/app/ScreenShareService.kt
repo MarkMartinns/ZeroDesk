@@ -125,7 +125,6 @@ class ScreenShareService : Service() {
         startForegroundNotification()
         stopped.set(false)
         isRunning = true
-        BackgroundHostService.notifyScreenShareState(this, true)
 
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val proj = try {
@@ -796,7 +795,6 @@ class ScreenShareService : Service() {
         try { projection?.stop() } catch (_: Exception) {}
         serverSocket = null; udpSocket = null; discSocket = null
         virtualDisplay = null; encoder = null; projection = null
-        BackgroundHostService.notifyScreenShareState(this, false)
         emitStatus("Desligado")
     }
 

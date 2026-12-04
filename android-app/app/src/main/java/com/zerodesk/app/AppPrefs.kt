@@ -21,10 +21,6 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt("default_quality", 0).coerceIn(0, 2)
         set(value) = prefs.edit().putInt("default_quality", value.coerceIn(0, 2)).apply()
 
-    var autoStartBackground: Boolean
-        get() = prefs.getBoolean("auto_start_bg", true)
-        set(value) = prefs.edit().putBoolean("auto_start_bg", value).apply()
-
     // Persistent ID & PIN when sharing THIS Android device's screen (Reverse Control Host Mode)
     var androidHostId: String
         get() {
