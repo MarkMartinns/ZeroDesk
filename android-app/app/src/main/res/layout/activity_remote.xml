@@ -17,154 +17,203 @@
     <View
         android:id="@+id/touchOverlay"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="false" />
 
-    <!-- Hidden EditText for full Android keyboard (including PT-BR accents!) -->
+    <!-- Invisible focusable EditText (NO alpha=0 so Android 12-15 IMEs always open reliably!) -->
     <EditText
         android:id="@+id/hiddenKeyboardInput"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
-        android:alpha="0"
-        android:imeOptions="flagNoExtractUi|flagNoFullscreen"
-        android:inputType="textVisiblePassword|textNoSuggestions" />
+        android:layout_width="2dp"
+        android:layout_height="2dp"
+        android:layout_gravity="top|start"
+        android:background="@null"
+        android:cursorVisible="false"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:imeOptions="flagNoExtractUi|flagNoFullscreen|actionSend"
+        android:inputType="text|textNoSuggestions"
+        android:textColor="#00000000"
+        android:textColorHighlight="#00000000"
+        android:textColorHint="#00000000" />
 
-    <!-- Top Floating Collapsible HUD Pill -->
-    <LinearLayout
-        android:id="@+id/hudContainer"
+    <!-- Top Floating Collapsible & Horizontally Scrollable HUD Pill (works in Portrait & Landscape!) -->
+    <HorizontalScrollView
+        android:id="@+id/hudScroll"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
+        android:layout_marginStart="8dp"
         android:layout_marginTop="8dp"
-        android:background="@drawable/bg_pill_hud"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingTop="5dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="5dp">
-
-        <TextView
-            android:id="@+id/btnHudCollapse"
-            android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:gravity="center"
-            android:paddingStart="6dp"
-            android:paddingEnd="8dp"
-            android:text="⚡"
-            android:textColor="@color/accent_emerald"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+        android:layout_marginEnd="8dp"
+        android:scrollbars="none">
 
         <LinearLayout
-            android:id="@+id/hudButtonsGroup"
+            android:id="@+id/hudContainer"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_hud"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="5dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="5dp">
 
             <TextView
-                android:id="@+id/txtHudTelemetry"
+                android:id="@+id/btnHudCollapse"
+                android:layout_width="wrap_content"
+                android:layout_height="32dp"
+                android:clickable="true"
+                android:focusable="false"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="8dp"
+                android:text="⚡"
+                android:textColor="@color/accent_emerald"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <LinearLayout
+                android:id="@+id/hudButtonsGroup"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="10dp"
-                android:text="Conectando..."
-                android:textColor="@color/accent_emerald"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/btnMode"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:text="Trackpad"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/txtHudTelemetry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="10dp"
+                    android:text="Conectando..."
+                    android:textColor="@color/accent_emerald"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/btnKeyboard"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:text="Teclado"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/btnMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Trackpad"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/btnShortcuts"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:text="Atalhos"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/btnRotate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Girar"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/btnAudio"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:text="Som ON"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/btnKeyboard"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Teclado"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/btnQuality"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:text="60 FPS"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/btnShortcuts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Atalhos"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/btnResetZoom"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:text="1:1"
-                android:textColor="@color/text_primary"
-                android:textSize="11sp" />
+                <TextView
+                    android:id="@+id/btnAudio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Som ON"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
 
-            <TextView
-                android:id="@+id/btnDisconnect"
-                android:layout_width="wrap_content"
-                android:layout_height="30dp"
-                android:background="@drawable/bg_key_btn"
-                android:gravity="center"
-                android:paddingStart="9dp"
-                android:paddingEnd="9dp"
-                android:text="Sair"
-                android:textColor="#F87171"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                <TextView
+                    android:id="@+id/btnQuality"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="60 FPS"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnResetZoom"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:layout_marginEnd="6dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:text="1:1"
+                    android:textColor="@color/text_primary"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/btnDisconnect"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:background="@drawable/bg_key_btn"
+                    android:clickable="true"
+                    android:focusable="false"
+                    android:gravity="center"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Sair"
+                    android:textColor="#F87171"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
         </LinearLayout>
-    </LinearLayout>
+    </HorizontalScrollView>
 
     <!-- Bottom Collapsible Quick Shortcuts Bar -->
     <HorizontalScrollView

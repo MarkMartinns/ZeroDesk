@@ -75,6 +75,53 @@ namespace ZeroDeskHost
         [DllImport("user32.dll")]
         private static extern uint MapVirtualKey(uint uCode, uint uMapType);
 
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetCursorPos(int X, int Y);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern IntPtr OpenInputDesktop(uint dwFlags, bool fInherit, uint dwDesiredAccess);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetThreadDesktop(IntPtr hDesktop);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool CloseDesktop(IntPtr hDesktop);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X, Y; }
+
+        private static void EnsureInputDesktop()
+        {
+            try
+            {
+                IntPtr hDesk = OpenInputDesktop(0, false, 0x01FF);
+                if (hDesk != IntPtr.Zero)
+                {
+                    SetThreadDesktop(hDesk);
+                    CloseDesktop(hDesk);
+                }
+            }
+            catch { }
+        }
+
+        private static uint SafeSendInput(uint count, INPUT[] inputs)
+        {
+            int cbSize = Marshal.SizeOf(typeof(INPUT));
+            uint sent = SendInput(count, inputs, cbSize);
+            if (sent == 0)
+            {
+                EnsureInputDesktop();
+                sent = SendInput(count, inputs, cbSize);
+            }
+            return sent;
+        }
+
         public static void HandleInputPacket(byte[] payload, int offset, int length)
         {
             if (payload == null || length < 1) return;
@@ -165,7 +212,12 @@ namespace ZeroDeskHost
             inp[0].u.mi.dx = nx;
             inp[0].u.mi.dy = ny;
             inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
-            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+            if (SafeSendInput(1, inp) == 0)
+            {
+                int sw = Math.Max(1, GetSystemMetrics(0));
+                int sh = Math.Max(1, GetSystemMetrics(1));
+                SetCursorPos((int)((long)nx * (sw - 1) / 65535L), (int)((long)ny * (sh - 1) / 65535L));
+            }
         }
 
         public static void MouseMoveRel(short dx, short dy)
@@ -175,7 +227,11 @@ namespace ZeroDeskHost
             inp[0].u.mi.dx = dx;
             inp[0].u.mi.dy = dy;
             inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE;
-            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+            if (SafeSendInput(1, inp) == 0)
+            {
+                POINT pt;
+                if (GetCursorPos(out pt)) SetCursorPos(pt.X + dx, pt.Y + dy);
+            }
         }
 
         public static void MouseButton(byte btn, bool down)
@@ -189,7 +245,7 @@ namespace ZeroDeskHost
             var inp = new INPUT[1];
             inp[0].type = INPUT_MOUSE;
             inp[0].u.mi.dwFlags = flag;
-            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+            SafeSendInput(1, inp);
         }
 
         public static void MouseWheel(short dy, short dx)
@@ -200,7 +256,7 @@ namespace ZeroDeskHost
                 inp[0].type = INPUT_MOUSE;
                 inp[0].u.mi.dwFlags = MOUSEEVENTF_WHEEL;
                 inp[0].u.mi.mouseData = unchecked((uint)(int)dy);
-                SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+                SafeSendInput(1, inp);
             }
             if (dx != 0)
             {
@@ -208,7 +264,7 @@ namespace ZeroDeskHost
                 inp[0].type = INPUT_MOUSE;
                 inp[0].u.mi.dwFlags = MOUSEEVENTF_HWHEEL;
                 inp[0].u.mi.mouseData = unchecked((uint)(int)dx);
-                SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+                SafeSendInput(1, inp);
             }
         }
 
@@ -232,7 +288,7 @@ namespace ZeroDeskHost
             inp[0].u.ki.wVk = vk;
             inp[0].u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
             inp[0].u.ki.dwFlags = flags;
-            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+            SafeSendInput(1, inp);
         }
 
         public static void SendUnicodeString(string text)
@@ -268,7 +324,7 @@ namespace ZeroDeskHost
                 inputs[idx].u.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
                 idx++;
             }
-            SendInput((uint)idx, inputs, Marshal.SizeOf(typeof(INPUT)));
+            SafeSendInput((uint)idx, inputs);
         }
 
         public static void SendCombo(ushort[] vks)
@@ -291,7 +347,7 @@ namespace ZeroDeskHost
                 inputs[idx].u.ki.dwFlags = KEYEVENTF_KEYUP | (IsExtendedVk(vks[i]) ? KEYEVENTF_EXTENDEDKEY : 0);
                 idx++;
             }
-            SendInput((uint)idx, inputs, Marshal.SizeOf(typeof(INPUT)));
+            SafeSendInput((uint)idx, inputs);
         }
     }
 }

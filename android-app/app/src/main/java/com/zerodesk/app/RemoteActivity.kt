@@ -1,6 +1,8 @@
 package com.zerodesk.app
 
 import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -18,11 +21,16 @@ import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 
 class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallbacks {
 
@@ -108,6 +116,13 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         }
         touchOverlay.setOnTouchListener { v, ev -> touchController.onTouch(v, ev) }
 
+        val rootRemote = findViewById<View>(R.id.rootRemote)
+        rootRemote.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+                adjustSurfaceAspect(encWidth, encHeight)
+            }
+        }
+
         setupHudControls()
         setupShortcutsBar()
         setupKeyboardCapture()
@@ -159,11 +174,22 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
                 btnMode.text = "Toque"
                 btnMode.isSelected = true
                 btnMode.setTextColor(Color.parseColor("#071318"))
+                Toast.makeText(this, "Modo Toque Direto ativado", Toast.LENGTH_SHORT).show()
             } else {
                 touchController.mode = TouchController.Mode.TRACKPAD
                 btnMode.text = "Trackpad"
                 btnMode.isSelected = false
                 btnMode.setTextColor(Color.parseColor("#F1F5F9"))
+                Toast.makeText(this, "Modo Trackpad ativado", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        findViewById<TextView>(R.id.btnRotate).setOnClickListener {
+            val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            requestedOrientation = if (isLandscape) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
         }
 
@@ -299,6 +325,11 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         hiddenInput.setSelection(1)
         ignoreTextChange = false
 
+        hiddenInput.setOnEditorActionListener { _, _, _ ->
+            sendTapVk(0x0D) // VK_RETURN
+            true
+        }
+
         hiddenInput.setOnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN) {
                 when (keyCode) {
@@ -351,10 +382,35 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         uiHandler.postDelayed({ client?.sendInput(Protocol.keyVk(vk, false), true) }, 25)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        enterImmersiveMode()
+        touchController.resetZoom()
+        findViewById<View>(R.id.rootRemote).post {
+            adjustSurfaceAspect(encWidth, encHeight)
+        }
+    }
+
     private fun toggleSoftKeyboard() {
-        hiddenInput.requestFocus()
+        val root = findViewById<View>(R.id.rootRemote)
+        val imeVisible = ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+        val insetsCtrl = WindowInsetsControllerCompat(window, hiddenInput)
+
+        if (imeVisible) {
+            insetsCtrl.hide(WindowInsetsCompat.Type.ime())
+            imm.hideSoftInputFromWindow(hiddenInput.windowToken, 0)
+            hiddenInput.clearFocus()
+        } else {
+            hiddenInput.isFocusable = true
+            hiddenInput.isFocusableInTouchMode = true
+            hiddenInput.requestFocus()
+            hiddenInput.postDelayed({
+                hiddenInput.requestFocus()
+                insetsCtrl.show(WindowInsetsCompat.Type.ime())
+                imm.showSoftInput(hiddenInput, InputMethodManager.SHOW_IMPLICIT)
+            }, 60)
+        }
     }
 
     private fun adjustSurfaceAspect(videoW: Int, videoH: Int) {
@@ -364,15 +420,29 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         val ph = parent.height
         if (pw <= 0 || ph <= 0) return
 
+        val isPortrait = ph > pw
+        val density = resources.displayMetrics.density
+        val topReserve = if (isPortrait) (54 * density).toInt() else 0
+        val availH = (ph - topReserve).coerceAtLeast(100)
+
         val videoAspect = videoW.toFloat() / videoH.toFloat()
-        val parentAspect = pw.toFloat() / ph.toFloat()
-        val lp = surfaceVideo.layoutParams
-        if (parentAspect > videoAspect) {
-            lp.height = ph
-            lp.width = (ph * videoAspect).toInt()
+        val availAspect = pw.toFloat() / availH.toFloat()
+        val lp = surfaceVideo.layoutParams as FrameLayout.LayoutParams
+        if (availAspect > videoAspect) {
+            lp.height = availH
+            lp.width = (availH * videoAspect).toInt()
         } else {
             lp.width = pw
             lp.height = (pw / videoAspect).toInt()
+        }
+
+        if (isPortrait) {
+            // In Portrait, anchor video just below the HUD so the bottom area acts as a huge Trackpad/Keyboard zone!
+            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            lp.topMargin = topReserve
+        } else {
+            lp.gravity = Gravity.CENTER
+            lp.topMargin = 0
         }
         surfaceVideo.layoutParams = lp
     }

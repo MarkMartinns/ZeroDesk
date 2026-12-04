@@ -52,6 +52,7 @@ namespace ZeroDeskHost
         private readonly object _sessionLock = new object();
         private ClientSession _activeSession;
         private volatile bool _forceKeyframe;
+        private volatile bool _inputTriggeredFrame;
         private volatile bool _audioEnabledByClient = true;
         private volatile int _qualityPreset = 0; // 0=Ultra, 1=Balanced, 2=Mobile
         private volatile bool _encoderReconfigNeeded;
@@ -453,6 +454,7 @@ namespace ZeroDeskHost
             {
                 case Protocol.MSG_INPUT:
                     InputInjector.HandleInputPacket(payload, 0, payload.Length);
+                    _inputTriggeredFrame = true;
                     break;
 
                 case Protocol.MSG_PING:
@@ -610,9 +612,11 @@ namespace ZeroDeskHost
                     int frameBudgetMs = Math.Max(8, 1000 / Math.Max(15, encoder.Fps));
 
                     bool needKey = _forceKeyframe;
-                    bool forceCapture = needKey || (idleFramesWithoutChange >= 30);
+                    bool hadInput = _inputTriggeredFrame;
+                    if (hadInput) _inputTriggeredFrame = false;
+                    bool forceCapture = needKey || hadInput || (idleFramesWithoutChange >= 30);
 
-                    bool gotFrame = capture.CaptureNV12(nv12, Math.Min(frameBudgetMs, 16), forceCapture);
+                    bool gotFrame = capture.CaptureNV12(nv12, Math.Min(frameBudgetMs, 12), forceCapture);
                     if (!gotFrame)
                     {
                         idleFramesWithoutChange++;

@@ -4,8 +4,17 @@ $srcDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $distDir = Join-Path (Split-Path -Parent $srcDir) "dist"
 if (!(Test-Path $distDir)) { New-Item -ItemType Directory -Force -Path $distDir | Out-Null }
 $outExe = Join-Path $distDir "ZeroDeskHost.exe"
+$manifest = Join-Path $srcDir "app.manifest"
+
+# Inject version from CI env var (e.g. ZERODESK_VERSION_NAME=1.0.1) if provided
+if ($env:ZERODESK_VERSION_NAME) {
+    $cleanVer = ($env:ZERODESK_VERSION_NAME -replace '^v', '').Trim()
+    $bi = "namespace ZeroDeskHost`r`n{`r`n    public static class BuildInfo`r`n    {`r`n        public const string Version = `"$cleanVer`";`r`n    }`r`n}`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $srcDir "BuildInfo.cs"), $bi, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 $files = @(
+    "BuildInfo.cs",
     "Program.cs",
     "Config.cs",
     "Protocol.cs",
@@ -16,12 +25,13 @@ $files = @(
     "InputInjector.cs",
     "NatTraversal.cs",
     "NetworkServer.cs",
+    "HostUpdater.cs",
     "QrGenerator.cs",
     "TrayUI.cs"
 ) | ForEach-Object { Join-Path $srcDir $_ }
 
 Write-Host "Compilando ZeroDeskHost.exe..."
-& $csc /target:winexe /unsafe /optimize+ /platform:x64 `
+& $csc /target:winexe /unsafe /optimize+ /platform:x64 /win32manifest:$manifest `
     /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
     /out:$outExe @files
 

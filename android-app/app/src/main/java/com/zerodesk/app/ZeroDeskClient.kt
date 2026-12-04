@@ -94,8 +94,13 @@ class ZeroDeskClient(
         val out = tcpOut
         if (out != null) {
             val frame = Protocol.buildStreamFrame(Protocol.MSG_INPUT, 0, seq, payload)
-            ThreadPool.exec {
-                try { synchronized(tcpWriteLock) { out.write(frame) } } catch (_: Exception) {}
+            ThreadPool.exec(reliable) {
+                try {
+                    synchronized(tcpWriteLock) {
+                        out.write(frame)
+                        out.flush()
+                    }
+                } catch (_: Exception) {}
             }
             return
         }
@@ -152,8 +157,13 @@ class ZeroDeskClient(
         val out = tcpOut
         if (out != null) {
             val frame = Protocol.buildStreamFrame(msgType, 0, frameId, payload)
-            ThreadPool.exec {
-                try { synchronized(tcpWriteLock) { out.write(frame) } } catch (_: Exception) {}
+            ThreadPool.exec(true) {
+                try {
+                    synchronized(tcpWriteLock) {
+                        out.write(frame)
+                        out.flush()
+                    }
+                } catch (_: Exception) {}
             }
             return
         }
@@ -674,7 +684,7 @@ class ZeroDeskClient(
     }
 
     private object ThreadPool {
-        private val queue = LinkedBlockingQueue<Runnable>(128)
+        private val queue = LinkedBlockingQueue<Runnable>(256)
         init {
             Thread({
                 while (true) {
@@ -686,10 +696,12 @@ class ZeroDeskClient(
                 start()
             }
         }
-        fun exec(r: Runnable) {
+        fun exec(highPriority: Boolean = false, r: Runnable) {
             if (!queue.offer(r)) {
-                queue.poll()
-                queue.offer(r)
+                if (highPriority) {
+                    queue.poll()
+                    queue.offer(r)
+                }
             }
         }
     }

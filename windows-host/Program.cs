@@ -42,7 +42,12 @@ namespace ZeroDeskHost
             using (var server = new NetworkServer(cfg))
             {
                 server.Start();
-                Application.Run(new TrayUI(cfg, server, startMinimized));
+                var ui = new TrayUI(cfg, server, startMinimized);
+                using (var updater = new HostUpdater(null, () => ui.ExitSilentlyForUpdate()))
+                {
+                    updater.Start();
+                    Application.Run(ui);
+                }
             }
         }
     }

@@ -27,10 +27,13 @@ namespace ZeroDeskHost
         private IntPtr _lastCursorHandle = IntPtr.Zero;
         private byte[] _cursorPixels;
         private int _cursorW, _cursorH, _cursorHotX, _cursorHotY;
+        private int _lastCursorX = -9999, _lastCursorY = -9999;
 
-        // Working BGRA buffer when GDI fallback or cursor compositing is used
+        // Clean desktop BGRA buffer (without cursor) + composited output BGRA buffer (with cursor)
         private byte[] _bgraBuffer;
+        private byte[] _compositedBuffer;
         private int _bgraStride;
+        private bool _hasValidDesktopFrame;
 
         private static readonly Guid IID_IDXGIDevice = new Guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
         private static readonly Guid IID_IDXGIOutput1 = new Guid("00cddea8-939b-4b83-a340-a685226666cc");
@@ -189,6 +192,7 @@ namespace ZeroDeskHost
             ComputeOutputDimensions(maxWidth, maxHeight);
             _bgraStride = ScreenWidth * 4;
             _bgraBuffer = new byte[_bgraStride * ScreenHeight];
+            _compositedBuffer = new byte[_bgraStride * ScreenHeight];
 
             InitDxgi();
         }
@@ -288,27 +292,47 @@ namespace ZeroDeskHost
                 int res = CaptureDxgiToBgra(timeoutMs);
                 if (res == 1)
                 {
-                    OverlayCursorOnBgra();
-                    ConvertBgraToNv12(_bgraBuffer, ScreenWidth, ScreenHeight, _bgraStride, nv12Out, OutputWidth, OutputHeight);
+                    _hasValidDesktopFrame = true;
+                    CompositeCursorAndConvert(nv12Out);
                     return true;
                 }
                 if (res == 0)
                 {
-                    if (!forceFrame) return false;
-                    // Re-encode last frame (e.g. for IDR keyframe or cursor update)
-                    CaptureGdiToBgra();
-                    OverlayCursorOnBgra();
-                    ConvertBgraToNv12(_bgraBuffer, ScreenWidth, ScreenHeight, _bgraStride, nv12Out, OutputWidth, OutputHeight);
+                    bool cursorMoved = HasCursorChanged();
+                    if (!forceFrame && !cursorMoved) return false;
+
+                    if (!_hasValidDesktopFrame)
+                    {
+                        if (CaptureGdiToBgra()) _hasValidDesktopFrame = true;
+                    }
+                    CompositeCursorAndConvert(nv12Out);
                     return true;
                 }
                 // res < 0 -> ACCESS_LOST or error: re-init DXGI and fallback once to GDI
                 InitDxgi();
             }
 
-            CaptureGdiToBgra();
-            OverlayCursorOnBgra();
-            ConvertBgraToNv12(_bgraBuffer, ScreenWidth, ScreenHeight, _bgraStride, nv12Out, OutputWidth, OutputHeight);
+            if (CaptureGdiToBgra()) _hasValidDesktopFrame = true;
+            CompositeCursorAndConvert(nv12Out);
             return true;
+        }
+
+        private bool HasCursorChanged()
+        {
+            CURSORINFO ci = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
+            if (!GetCursorInfo(ref ci)) return false;
+            return ci.ptScreenPos.X != _lastCursorX || ci.ptScreenPos.Y != _lastCursorY || ci.hCursor != _lastCursorHandle;
+        }
+
+        private void CompositeCursorAndConvert(byte[] nv12Out)
+        {
+            if (_compositedBuffer == null || _compositedBuffer.Length != _bgraBuffer.Length)
+            {
+                _compositedBuffer = new byte[_bgraBuffer.Length];
+            }
+            Buffer.BlockCopy(_bgraBuffer, 0, _compositedBuffer, 0, _bgraBuffer.Length);
+            OverlayCursorOn(_compositedBuffer);
+            ConvertBgraToNv12(_compositedBuffer, ScreenWidth, ScreenHeight, _bgraStride, nv12Out, OutputWidth, OutputHeight);
         }
 
         // Returns 1 = captured, 0 = timeout (no change), -1 = error/access lost
@@ -338,6 +362,7 @@ namespace ZeroDeskHost
                     ScreenHeight = (int)desc.Height;
                     _bgraStride = ScreenWidth * 4;
                     _bgraBuffer = new byte[_bgraStride * ScreenHeight];
+                    _compositedBuffer = new byte[_bgraStride * ScreenHeight];
                     SafeRelease(ref _stagingTex);
                 }
 
@@ -439,10 +464,13 @@ namespace ZeroDeskHost
             }
         }
 
-        private void OverlayCursorOnBgra()
+        private void OverlayCursorOn(byte[] targetBgra)
         {
             CURSORINFO ci = new CURSORINFO { cbSize = Marshal.SizeOf(typeof(CURSORINFO)) };
             if (!GetCursorInfo(ref ci) || (ci.flags & 1) == 0 || ci.hCursor == IntPtr.Zero) return;
+
+            _lastCursorX = ci.ptScreenPos.X;
+            _lastCursorY = ci.ptScreenPos.Y;
 
             if (ci.hCursor != _lastCursorHandle)
             {
@@ -454,7 +482,7 @@ namespace ZeroDeskHost
             int dstX0 = ci.ptScreenPos.X - _cursorHotX;
             int dstY0 = ci.ptScreenPos.Y - _cursorHotY;
 
-            fixed (byte* dstBuf = _bgraBuffer)
+            fixed (byte* dstBuf = targetBgra)
             fixed (byte* curBuf = _cursorPixels)
             {
                 for (int cy = 0; cy < _cursorH; cy++)

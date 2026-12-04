@@ -272,33 +272,20 @@ class TouchController(
     private fun viewToNormalizedDesktop(touchX: Float, touchY: Float): Pair<Int, Int> {
         val vw = videoView.width.coerceAtLeast(1).toFloat()
         val vh = videoView.height.coerceAtLeast(1).toFloat()
-        // Invert scale/pan transform on the SurfaceView
+
+        // Translate from full-screen touchOverlay coords into videoView's own layout frame
+        val localX = touchX - videoView.left
+        val localY = touchY - videoView.top
+
+        // Invert scale and pan transforms applied to videoView around its center pivot
         val cx = vw * 0.5f
         val cy = vh * 0.5f
-        val unscaledX = (touchX - cx - panX) / zoomScale + cx
-        val unscaledY = (touchY - cy - panY) / zoomScale + cy
+        val unscaledX = (localX - cx - panX) / zoomScale + cx
+        val unscaledY = (localY - cy - panY) / zoomScale + cy
 
-        // Account for aspect-ratio letterbox inside SurfaceView
-        val desktopAspect = screenWidth.toFloat() / screenHeight.coerceAtLeast(1).toFloat()
-        val viewAspect = vw / vh
-        val contentLeft: Float
-        val contentTop: Float
-        val contentW: Float
-        val contentH: Float
-        if (viewAspect > desktopAspect) {
-            contentH = vh
-            contentW = vh * desktopAspect
-            contentLeft = (vw - contentW) * 0.5f
-            contentTop = 0f
-        } else {
-            contentW = vw
-            contentH = vw / desktopAspect
-            contentLeft = 0f
-            contentTop = (vh - contentH) * 0.5f
-        }
-
-        val rx = ((unscaledX - contentLeft) / contentW).coerceIn(0f, 1f)
-        val ry = ((unscaledY - contentTop) / contentH).coerceIn(0f, 1f)
+        // videoView is already sized to exact desktop aspect ratio by adjustSurfaceAspect()
+        val rx = (unscaledX / vw).coerceIn(0f, 1f)
+        val ry = (unscaledY / vh).coerceIn(0f, 1f)
         return Pair((rx * 65535f).toInt(), (ry * 65535f).toInt())
     }
 }

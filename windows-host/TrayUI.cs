@@ -84,7 +84,7 @@ namespace ZeroDeskHost
             // Header
             var lblTitle = new Label
             {
-                Text = "ZeroDesk Host",
+                Text = "ZeroDesk Host  v" + BuildInfo.Version,
                 Font = new Font("Segoe UI Semibold", 17f),
                 ForeColor = TextMain,
                 Location = new Point(22, 16),
@@ -94,7 +94,7 @@ namespace ZeroDeskHost
 
             var lblSub = new Label
             {
-                Text = "Intel Quick Sync H.264  •  Latência Quase Zero  •  Sem VPN",
+                Text = "Intel Quick Sync H.264  •  Auto-Update Ativo  •  Sem VPN",
                 Font = new Font("Segoe UI", 8.8f),
                 ForeColor = TextSub,
                 Location = new Point(24, 48),
@@ -476,6 +476,16 @@ namespace ZeroDeskHost
             }
         }
 
+        public void ExitSilentlyForUpdate()
+        {
+            BeginInvokeSafe(() =>
+            {
+                _reallyExit = true;
+                try { if (_trayIcon != null) _trayIcon.Visible = false; } catch { }
+                Application.Exit();
+            });
+        }
+
         private void ShowToast(string text)
         {
             try { _trayIcon.ShowBalloonTip(2000, "ZeroDesk Host", text, ToolTipIcon.Info); } catch { }
@@ -511,9 +521,28 @@ namespace ZeroDeskHost
 
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "ZeroDeskHost";
+        private const string TaskName = "ZeroDeskHost";
 
         private static bool IsAutoStartEnabled()
         {
+            try
+            {
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "schtasks.exe",
+                    Arguments = "/Query /TN \"" + TaskName + "\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                });
+                if (p != null)
+                {
+                    p.WaitForExit(2000);
+                    if (p.ExitCode == 0) return true;
+                }
+            }
+            catch { }
             try
             {
                 using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
@@ -528,11 +557,24 @@ namespace ZeroDeskHost
         {
             try
             {
+                // Prefer Windows Task Scheduler with /RL HIGHEST so elevated ZeroDeskHost auto-starts with ZERO UAC prompt
+                string args = enable
+                    ? "/Create /TN \"" + TaskName + "\" /TR \"\\\"" + Application.ExecutablePath + "\\\" --minimized\" /SC ONLOGON /RL HIGHEST /F"
+                    : "/Delete /TN \"" + TaskName + "\" /F";
+
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "schtasks.exe",
+                    Arguments = args,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                if (p != null) p.WaitForExit(3000);
+
+                // Clean up legacy HKCU Run entry to avoid duplicate launch
                 using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
                 {
-                    if (key == null) return;
-                    if (enable) key.SetValue(RunValueName, "\"" + Application.ExecutablePath + "\" --minimized");
-                    else key.DeleteValue(RunValueName, false);
+                    if (key != null) key.DeleteValue(RunValueName, false);
                 }
                 if (_menuAutoStart != null) _menuAutoStart.Checked = enable;
             }
