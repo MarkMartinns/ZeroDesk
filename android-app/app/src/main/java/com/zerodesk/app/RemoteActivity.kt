@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.SurfaceTexture
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -13,10 +15,11 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
@@ -30,19 +33,23 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
-class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallbacks {
+class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, ClientCallbacks {
 
     private lateinit var host: SavedHost
     private lateinit var store: HostStore
     private lateinit var appPrefs: AppPrefs
 
-    private lateinit var surfaceVideo: SurfaceView
+    private lateinit var rootRemote: FrameLayout
+    private lateinit var surfaceVideo: TextureView
+    private var videoSurface: Surface? = null
     private lateinit var touchOverlay: View
     private lateinit var hiddenInput: EditText
-    private lateinit var hudButtonsGroup: LinearLayout
+    private lateinit var hudContainer: FlowWrapLayout
+    private lateinit var btnHudCollapse: TextView
     private lateinit var txtHudTelemetry: TextView
     private lateinit var btnMode: TextView
     private lateinit var btnAudio: TextView
@@ -71,6 +78,12 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
     private var hudExpanded = true
     private var ignoreTextChange = false
 
+    // Live keyboard & inset tracking so IME never covers the mouse cursor
+    private var currentImeBottomPx = 0
+    private var lastTopSafeInsetPx = 0
+    private val visibleRect = Rect()
+    private var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+
     // Sticky modifier state (Ctrl, Alt, Shift, Win)
     private val activeModifiers = mutableMapOf<Int, Boolean>()
     private val modifierViews = mutableMapOf<Int, TextView>()
@@ -86,6 +99,7 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_remote)
         enterImmersiveMode()
 
@@ -101,10 +115,12 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
             udpPort = intent.getIntExtra("udpPort", 59001)
         )
 
+        rootRemote = findViewById(R.id.rootRemote)
         surfaceVideo = findViewById(R.id.surfaceVideo)
         touchOverlay = findViewById(R.id.touchOverlay)
         hiddenInput = findViewById(R.id.hiddenKeyboardInput)
-        hudButtonsGroup = findViewById(R.id.hudButtonsGroup)
+        hudContainer = findViewById(R.id.hudContainer)
+        btnHudCollapse = findViewById(R.id.btnHudCollapse)
         txtHudTelemetry = findViewById(R.id.txtHudTelemetry)
         btnMode = findViewById(R.id.btnMode)
         btnAudio = findViewById(R.id.btnAudio)
@@ -121,13 +137,7 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         applyPrefsToTouchController()
         touchOverlay.setOnTouchListener { v, ev -> touchController.onTouch(v, ev) }
 
-        val rootRemote = findViewById<View>(R.id.rootRemote)
-        rootRemote.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
-            if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
-                adjustSurfaceAspect(encWidth, encHeight)
-            }
-        }
-
+        setupWindowInsetsAndLayoutListeners()
         setupHudControls()
         setupShortcutsBar()
         setupKeyboardCapture()
@@ -141,13 +151,106 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
             }
         )
         audioPlayer = AudioPlayer()
-        surfaceVideo.holder.addCallback(this)
+        surfaceVideo.surfaceTextureListener = this
+        if (surfaceVideo.isAvailable) {
+            surfaceVideo.surfaceTexture?.let { onSurfaceTextureAvailable(it, surfaceVideo.width, surfaceVideo.height) }
+        }
 
         findViewById<Button>(R.id.btnCancelConnect).setOnClickListener { finish() }
 
         client = ZeroDeskClient(host, this)
         client?.start()
         uiHandler.postDelayed(fpsTicker, 1000)
+    }
+
+    private fun setupWindowInsetsAndLayoutListeners() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootRemote) { _, insets ->
+            val imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val cutoutTop = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
+            val statusTop = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            val topSafe = maxOf(cutoutTop, statusTop)
+            if (topSafe != lastTopSafeInsetPx) {
+                lastTopSafeInsetPx = topSafe
+                val lp = hudContainer.layoutParams as FrameLayout.LayoutParams
+                val baseTop = (8f * resources.displayMetrics.density).toInt()
+                lp.topMargin = baseTop + topSafe
+                hudContainer.layoutParams = lp
+            }
+
+            val imeH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                imeInsets.bottom
+            } else {
+                if (imeInsets.bottom > 0) imeInsets.bottom else computeFallbackImeHeight()
+            }
+            applyImeHeight(imeH)
+            insets
+        }
+
+        // Reliable IME fallback for older Android 7-10 devices & OEM keyboards
+        val listener = ViewTreeObserver.OnGlobalLayoutListener {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                val fallbackIme = computeFallbackImeHeight()
+                if (fallbackIme != currentImeBottomPx) {
+                    applyImeHeight(fallbackIme)
+                }
+            }
+        }
+        globalLayoutListener = listener
+        rootRemote.viewTreeObserver.addOnGlobalLayoutListener(listener)
+
+        rootRemote.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if ((r - l) != (or - ol) || (b - t) != (ob - ot)) {
+                adjustSurfaceAspect(encWidth, encHeight)
+            }
+        }
+
+        surfaceVideo.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (l != ol || t != ot || r != or || b != ob) {
+                syncTouchViewport()
+            }
+        }
+
+        hudContainer.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (b != ob || t != ot) {
+                syncTouchViewport()
+            }
+        }
+
+        shortcutsBar.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (b != ob || t != ot) {
+                syncTouchViewport()
+            }
+        }
+    }
+
+    private fun computeFallbackImeHeight(): Int {
+        val decor = window.decorView
+        val totalH = decor.height
+        if (totalH <= 0) return 0
+        decor.getWindowVisibleDisplayFrame(visibleRect)
+        val diff = totalH - visibleRect.bottom
+        return if (diff > totalH / 5) diff else 0
+    }
+
+    private fun applyImeHeight(imeH: Int) {
+        val safeIme = imeH.coerceAtLeast(0)
+        if (safeIme != currentImeBottomPx) {
+            currentImeBottomPx = safeIme
+            shortcutsBar.translationY = -currentImeBottomPx.toFloat()
+            syncTouchViewport()
+        }
+    }
+
+    private fun syncTouchViewport() {
+        val pw = rootRemote.width
+        val ph = rootRemote.height
+        if (pw <= 0 || ph <= 0) return
+
+        val hudBottom = if (hudContainer.visibility == View.VISIBLE) hudContainer.bottom else 0
+        val shortcutsExtra = if (shortcutsBar.visibility == View.VISIBLE) shortcutsBar.height else 0
+        val keyboardInset = if (currentImeBottomPx > 0) currentImeBottomPx + shortcutsExtra else 0
+
+        touchController.updateViewport(pw, ph, hudBottom, keyboardInset)
     }
 
     private fun enterImmersiveMode() {
@@ -168,9 +271,15 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
     }
 
     private fun setupHudControls() {
-        findViewById<TextView>(R.id.btnHudCollapse).setOnClickListener {
+        btnHudCollapse.setOnClickListener {
             hudExpanded = !hudExpanded
-            hudButtonsGroup.visibility = if (hudExpanded) View.VISIBLE else View.GONE
+            for (i in 0 until hudContainer.childCount) {
+                val child = hudContainer.getChildAt(i)
+                if (child !== btnHudCollapse) {
+                    child.visibility = if (hudExpanded) View.VISIBLE else View.GONE
+                }
+            }
+            hudContainer.post { syncTouchViewport() }
         }
 
         btnMode.setOnClickListener {
@@ -205,8 +314,10 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         findViewById<TextView>(R.id.btnShortcuts).setOnClickListener { v ->
             val show = shortcutsBar.visibility != View.VISIBLE
             shortcutsBar.visibility = if (show) View.VISIBLE else View.GONE
+            shortcutsBar.translationY = -currentImeBottomPx.toFloat()
             v.isSelected = show
             (v as TextView).setTextColor(if (show) Color.parseColor("#071318") else Color.parseColor("#F1F5F9"))
+            shortcutsBar.post { syncTouchViewport() }
         }
 
         btnAudio.setOnClickListener {
@@ -243,6 +354,7 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         touchController.trackpadSensitivity = appPrefs.trackpadSensitivity
         touchController.scrollSensitivity = appPrefs.scrollSensitivity
         touchController.zoomFollowsCursor = appPrefs.zoomFollowsCursor
+        touchController.updateTransformForCursor()
     }
 
     override fun onResume() {
@@ -379,10 +491,8 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
                 if (ignoreTextChange) return
                 val cur = s?.toString() ?: ""
                 if (cur.isEmpty()) {
-                    // User hit Backspace on our sentinel space
                     sendTapVk(0x08)
                 } else {
-                    // Extract typed text beyond leading sentinel space
                     val typed = if (cur.startsWith(" ")) cur.substring(1) else cur
                     if (typed.isNotEmpty()) {
                         val hasMod = activeModifiers.values.any { it }
@@ -412,14 +522,15 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         super.onConfigurationChanged(newConfig)
         enterImmersiveMode()
         touchController.resetZoom()
-        findViewById<View>(R.id.rootRemote).post {
+        rootRemote.post {
             adjustSurfaceAspect(encWidth, encHeight)
+            syncTouchViewport()
         }
     }
 
     private fun toggleSoftKeyboard() {
-        val root = findViewById<View>(R.id.rootRemote)
-        val imeVisible = ViewCompat.getRootWindowInsets(root)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val imeVisible = currentImeBottomPx > 0 ||
+            ViewCompat.getRootWindowInsets(rootRemote)?.isVisible(WindowInsetsCompat.Type.ime()) == true
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         val insetsCtrl = WindowInsetsControllerCompat(window, hiddenInput)
 
@@ -441,36 +552,26 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
 
     private fun adjustSurfaceAspect(videoW: Int, videoH: Int) {
         if (videoW <= 0 || videoH <= 0) return
-        val parent = findViewById<View>(R.id.rootRemote)
-        val pw = parent.width
-        val ph = parent.height
+        val pw = rootRemote.width
+        val ph = rootRemote.height
         if (pw <= 0 || ph <= 0) return
 
-        val isPortrait = ph > pw
-        val density = resources.displayMetrics.density
-        val topReserve = if (isPortrait) (54 * density).toInt() else 0
-        val availH = (ph - topReserve).coerceAtLeast(100)
-
         val videoAspect = videoW.toFloat() / videoH.toFloat()
-        val availAspect = pw.toFloat() / availH.toFloat()
+        val viewAspect = pw.toFloat() / ph.toFloat()
         val lp = surfaceVideo.layoutParams as FrameLayout.LayoutParams
-        if (availAspect > videoAspect) {
-            lp.height = availH
-            lp.width = (availH * videoAspect).toInt()
+        if (viewAspect > videoAspect) {
+            lp.height = ph
+            lp.width = (ph * videoAspect).toInt()
         } else {
             lp.width = pw
             lp.height = (pw / videoAspect).toInt()
         }
 
-        if (isPortrait) {
-            // In Portrait, anchor video just below the HUD so the bottom area acts as a huge Trackpad/Keyboard zone!
-            lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            lp.topMargin = topReserve
-        } else {
-            lp.gravity = Gravity.CENTER
-            lp.topMargin = 0
-        }
+        // Always center the remote screen in the middle of the phone screen (both Portrait & Landscape!)
+        lp.gravity = Gravity.CENTER
+        lp.topMargin = 0
         surfaceVideo.layoutParams = lp
+        surfaceVideo.post { syncTouchViewport() }
     }
 
     private fun updateTelemetryLabel() {
@@ -480,20 +581,31 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         }
     }
 
-    // === SurfaceHolder.Callback ===
+    // === TextureView.SurfaceTextureListener ===
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
+    override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
         surfaceReady = true
-        decoder?.start(holder.surface, encWidth, encHeight)
+        videoSurface?.release()
+        val surf = Surface(st)
+        videoSurface = surf
+        decoder?.start(surf, encWidth, encHeight)
         client?.requestKeyframe()
+        syncTouchViewport()
     }
 
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+        syncTouchViewport()
+    }
 
-    override fun surfaceDestroyed(holder: SurfaceHolder) {
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
         surfaceReady = false
         decoder?.release()
+        videoSurface?.release()
+        videoSurface = null
+        return true
     }
+
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
 
     // === ClientCallbacks ===
 
@@ -595,9 +707,13 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
 
     override fun onDestroy() {
         uiHandler.removeCallbacks(fpsTicker)
+        globalLayoutListener?.let { rootRemote.viewTreeObserver.removeOnGlobalLayoutListener(it) }
+        globalLayoutListener = null
         releaseAllStickyModifiers()
         client?.disconnect()
         decoder?.release()
+        videoSurface?.release()
+        videoSurface = null
         audioPlayer?.release()
         super.onDestroy()
     }

@@ -218,7 +218,7 @@ class ZeroDeskClient(
         }
         if (offer == null) {
             punchSock.close()
-            cb.onError("Notebook offline ou PIN incorreto. Verifique se o ZeroDesk Host está aberto no Windows.")
+            cb.onError("Dispositivo offline ou PIN incorreto.\nNo Windows, abra o ZeroDesk Host.\nNo Android/Projetor, clique em 'Iniciar Compartilhamento de Tela'.")
             return
         }
 

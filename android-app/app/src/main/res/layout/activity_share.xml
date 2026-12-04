@@ -8,7 +8,7 @@
     <!-- Top Bar -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="58dp"
+        android:layout_height="54dp"
         android:background="@color/bg_card"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -50,31 +50,49 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="18dp">
+            android:padding="16dp">
+
+            <!-- Primary Start / Stop Action RIGHT AT THE TOP (immediately visible on phones & 720p projectors!) -->
+            <Button
+                android:id="@+id/btnToggleShare"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp"
+                android:backgroundTint="@color/accent_emerald"
+                android:focusable="true"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minHeight="52dp"
+                android:padding="12dp"
+                android:text="▶ Iniciar Compartilhamento de Tela"
+                android:textAllCaps="false"
+                android:textColor="#071318"
+                android:textSize="15sp"
+                android:textStyle="bold" />
 
             <!-- Status Pill -->
             <TextView
                 android:id="@+id/txtShareStatus"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
+                android:layout_marginBottom="12dp"
                 android:background="@drawable/bg_card"
                 android:gravity="center"
-                android:padding="12dp"
-                android:text="Desligado — Toque abaixo para compartilhar"
-                android:textColor="@color/accent_emerald"
-                android:textSize="13.5sp"
+                android:padding="11dp"
+                android:text="Desligado — Clique no botão verde acima antes de conectar"
+                android:textColor="#FBBF24"
+                android:textSize="13sp"
                 android:textStyle="bold" />
 
             <!-- ID + PIN + QR Card -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
+                android:layout_marginBottom="12dp"
                 android:background="@drawable/bg_card"
                 android:gravity="center_horizontal"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="14dp">
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -90,7 +108,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:layout_marginBottom="10dp"
+                    android:layout_marginBottom="8dp"
                     android:text="ZD-0000-0000"
                     android:textColor="@color/accent_emerald"
                     android:textSize="24sp"
@@ -99,7 +117,7 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="14dp"
+                    android:layout_marginBottom="12dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal">
 
@@ -127,9 +145,16 @@
                     <Button
                         android:id="@+id/btnSaveSharePin"
                         android:layout_width="wrap_content"
-                        android:layout_height="40dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
                         android:backgroundTint="#1E293B"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:minHeight="42dp"
+                        android:paddingStart="14dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="14dp"
+                        android:paddingBottom="8dp"
                         android:text="Salvar"
                         android:textAllCaps="false"
                         android:textColor="@color/text_primary" />
@@ -137,17 +162,28 @@
 
                 <ImageView
                     android:id="@+id/imgShareQr"
-                    android:layout_width="180dp"
-                    android:layout_height="180dp"
+                    android:layout_width="172dp"
+                    android:layout_height="172dp"
                     android:background="#FFFFFF"
                     android:contentDescription="QR Code"
                     android:padding="6dp" />
 
                 <TextView
+                    android:id="@+id/txtQrHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="Ative o compartilhamento acima para liberar a conexão"
+                    android:textColor="#FBBF24"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
                     android:id="@+id/txtShareLanIp"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
+                    android:layout_marginTop="6dp"
                     android:text="Wi-Fi Local: --"
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
@@ -157,7 +193,6 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
                 android:background="@drawable/bg_card"
                 android:orientation="vertical"
                 android:padding="14dp">
@@ -183,24 +218,16 @@
                 <Button
                     android:id="@+id/btnOpenA11y"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
+                    android:layout_height="wrap_content"
                     android:backgroundTint="#1E293B"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="44dp"
+                    android:padding="10dp"
                     android:text="Abrir Acessibilidade do Android"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary" />
             </LinearLayout>
-
-            <!-- Start / Stop Share Button -->
-            <Button
-                android:id="@+id/btnToggleShare"
-                android:layout_width="match_parent"
-                android:layout_height="52dp"
-                android:backgroundTint="@color/accent_emerald"
-                android:text="Iniciar Compartilhamento de Tela"
-                android:textAllCaps="false"
-                android:textColor="#071318"
-                android:textSize="15sp"
-                android:textStyle="bold" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

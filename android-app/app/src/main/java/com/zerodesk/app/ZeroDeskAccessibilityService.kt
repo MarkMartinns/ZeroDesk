@@ -28,8 +28,9 @@ class ZeroDeskAccessibilityService : AccessibilityService() {
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var cursorInitialized = false
     private var curX = 360f
-    private var curY = 640f
+    private var curY = 360f
     private var leftDown = false
     private var downTimeMs = 0L
     private val dragPoints = mutableListOf<Pair<Float, Float>>()
@@ -52,6 +53,11 @@ class ZeroDeskAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val sw = dm.widthPixels.coerceAtLeast(1).toFloat()
         val sh = dm.heightPixels.coerceAtLeast(1).toFloat()
+        if (!cursorInitialized) {
+            curX = sw * 0.5f
+            curY = sh * 0.5f
+            cursorInitialized = true
+        }
 
         when (payload[0]) {
             Protocol.INPUT_MOUSE_MOVE_ABS -> {

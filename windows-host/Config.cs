@@ -20,6 +20,7 @@ namespace ZeroDeskHost
         public bool EnableAudio = true;
         public bool EnableInternetP2P = true;
         public bool EnableTunnelFallback = true;
+        public bool AutoStartInitialized = false;
         public string SignalingBaseUrl = "https://ntfy.sh";
 
         private static string ConfigPath
@@ -63,6 +64,7 @@ namespace ZeroDeskHost
                             case "EnableAudio": bool ea; if (bool.TryParse(v, out ea)) cfg.EnableAudio = ea; break;
                             case "EnableInternetP2P": bool ep; if (bool.TryParse(v, out ep)) cfg.EnableInternetP2P = ep; break;
                             case "EnableTunnelFallback": bool et; if (bool.TryParse(v, out et)) cfg.EnableTunnelFallback = et; break;
+                            case "AutoStartInitialized": bool asi; if (bool.TryParse(v, out asi)) cfg.AutoStartInitialized = asi; break;
                             case "SignalingBaseUrl": if (v.StartsWith("http")) cfg.SignalingBaseUrl = v.TrimEnd('/'); break;
                         }
                     }
@@ -103,6 +105,7 @@ namespace ZeroDeskHost
                 sb.AppendLine("EnableAudio=" + EnableAudio);
                 sb.AppendLine("EnableInternetP2P=" + EnableInternetP2P);
                 sb.AppendLine("EnableTunnelFallback=" + EnableTunnelFallback);
+                sb.AppendLine("AutoStartInitialized=" + AutoStartInitialized);
                 sb.AppendLine("SignalingBaseUrl=" + SignalingBaseUrl);
                 File.WriteAllText(ConfigPath, sb.ToString(), Encoding.UTF8);
             }

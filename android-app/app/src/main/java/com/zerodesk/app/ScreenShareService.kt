@@ -125,10 +125,14 @@ class ScreenShareService : Service() {
         startForegroundNotification()
         stopped.set(false)
         isRunning = true
+        BackgroundHostService.notifyScreenShareState(this, true)
 
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val proj = mgr.getMediaProjection(resultCode, data)
+        val proj = try {
+            mgr.getMediaProjection(resultCode, data)
+        } catch (_: Exception) { null }
         if (proj == null) {
+            emitStatus("Erro: não foi possível obter permissão de tela.")
             stopAll()
             stopSelf()
             return START_NOT_STICKY
@@ -141,9 +145,13 @@ class ScreenShareService : Service() {
             }
         }, Handler(Looper.getMainLooper()))
 
-        startMediaEncoder(proj)
+        if (!startMediaEncoder(proj)) {
+            stopAll()
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startNetworkHost()
-        emitStatus("Ativo • Aguardando conexão (Wi-Fi / P2P)")
+        emitStatus("● Ativo • Aguardando conexão (Wi-Fi / P2P)")
         return START_NOT_STICKY
     }
 
@@ -184,43 +192,75 @@ class ScreenShareService : Service() {
         }
     }
 
-    private fun startMediaEncoder(proj: MediaProjection) {
+    private fun startMediaEncoder(proj: MediaProjection): Boolean {
         val dm = resources.displayMetrics
         val rawW = dm.widthPixels.coerceAtLeast(360)
-        val rawH = dm.heightPixels.coerceAtLeast(640)
-        val maxDim = 960
+        val rawH = dm.heightPixels.coerceAtLeast(360)
+        val maxDim = 1280
         val scale = minOf(1.0f, maxDim.toFloat() / maxOf(rawW, rawH).toFloat())
         encW = ((rawW * scale).toInt() and 15.inv()).coerceAtLeast(320)
         encH = ((rawH * scale).toInt() and 15.inv()).coerceAtLeast(320)
 
-        val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 3_000_000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+        var mc: MediaCodec? = null
+        try {
+            val fmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, 3_500_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                setInteger(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                }
+            }
+            mc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            mc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (_: Exception) {
+            // Safe fallback for Android TV / projector chipsets that reject 60fps or KEY_LOW_LATENCY
+            try { mc?.release() } catch (_: Exception) {}
+            try {
+                val safeW = (encW.coerceAtMost(960) and 15.inv()).coerceAtLeast(320)
+                val safeH = ((safeW.toFloat() * encH / encW).toInt() and 15.inv()).coerceAtLeast(320)
+                encW = safeW
+                encH = safeH
+                val fallbackFmt = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH).apply {
+                    setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                    setInteger(MediaFormat.KEY_BIT_RATE, 2_000_000)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                    setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                }
+                mc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                mc.configure(fallbackFmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            } catch (e: Exception) {
+                try { mc?.release() } catch (_: Exception) {}
+                emitStatus("Erro no encoder de vídeo: ${e.message}")
+                return false
             }
         }
 
-        val mc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        mc.configure(fmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val inputSurface = mc.createInputSurface()
-        mc.start()
-        encoder = mc
+        val activeMc = mc ?: return false
+        return try {
+            val inputSurface = activeMc.createInputSurface()
+            activeMc.start()
+            encoder = activeMc
 
-        virtualDisplay = proj.createVirtualDisplay(
-            "ZeroDeskVirtualDisplay",
-            encW, encH, dm.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            inputSurface, null, null
-        )
+            virtualDisplay = proj.createVirtualDisplay(
+                "ZeroDeskVirtualDisplay",
+                encW, encH, dm.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                inputSurface, null, null
+            )
 
-        Thread({ encoderDrainLoop(mc) }, "ZeroDesk-AndEnc").apply {
-            priority = Thread.MAX_PRIORITY
-            isDaemon = true
-            start()
+            Thread({ encoderDrainLoop(activeMc) }, "ZeroDesk-AndEnc").apply {
+                priority = Thread.MAX_PRIORITY
+                isDaemon = true
+                start()
+            }
+            true
+        } catch (e: Exception) {
+            try { activeMc.release() } catch (_: Exception) {}
+            emitStatus("Erro ao iniciar captura de tela: ${e.message}")
+            false
         }
     }
 
@@ -728,6 +768,7 @@ class ScreenShareService : Service() {
         try { projection?.stop() } catch (_: Exception) {}
         serverSocket = null; udpSocket = null; discSocket = null
         virtualDisplay = null; encoder = null; projection = null
+        BackgroundHostService.notifyScreenShareState(this, false)
         emitStatus("Desligado")
     }
 

@@ -30,6 +30,7 @@ class ShareScreenActivity : AppCompatActivity() {
     private lateinit var prefs: AppPrefs
     private lateinit var txtStatus: TextView
     private lateinit var txtA11y: TextView
+    private lateinit var txtQrHint: TextView
     private lateinit var btnToggle: Button
     private lateinit var edtPin: EditText
     private lateinit var imgQr: ImageView
@@ -48,10 +49,14 @@ class ShareScreenActivity : AppCompatActivity() {
                 putExtra(ScreenShareService.EXTRA_RESULT_CODE, res.resultCode)
                 putExtra(ScreenShareService.EXTRA_RESULT_DATA, res.data)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                startForegroundService(svc)
-            } else {
-                startService(svc)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc)
+                } else {
+                    startService(svc)
+                }
+            } catch (e: Exception) {
+                Toast.makeText(this, "Erro ao iniciar compartilhamento: ${e.message}", Toast.LENGTH_LONG).show()
             }
             refreshUi()
         } else {
@@ -68,6 +73,7 @@ class ShareScreenActivity : AppCompatActivity() {
 
         txtStatus = findViewById(R.id.txtShareStatus)
         txtA11y = findViewById(R.id.txtA11yStatus)
+        txtQrHint = findViewById(R.id.txtQrHint)
         btnToggle = findViewById(R.id.btnToggleShare)
         edtPin = findViewById(R.id.edtSharePin)
         imgQr = findViewById(R.id.imgShareQr)
@@ -90,7 +96,9 @@ class ShareScreenActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnOpenA11y).setOnClickListener {
             try {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                Toast.makeText(this, "Abra Configurações > Acessibilidade > ZeroDesk", Toast.LENGTH_LONG).show()
+            }
         }
 
         btnToggle.setOnClickListener {
@@ -119,10 +127,13 @@ class ShareScreenActivity : AppCompatActivity() {
         }
 
         renderQr()
+        // Focus the primary Start/Stop button immediately for Android TV / Projector remotes!
+        btnToggle.requestFocus()
     }
 
     override fun onResume() {
         super.onResume()
+        renderQr()
         refreshUi()
     }
 
@@ -132,8 +143,12 @@ class ShareScreenActivity : AppCompatActivity() {
     }
 
     private fun requestScreenCapture() {
-        val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        captureLauncher.launch(mgr.createScreenCaptureIntent())
+        try {
+            val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            captureLauncher.launch(mgr.createScreenCaptureIntent())
+        } catch (e: Exception) {
+            Toast.makeText(this, "Captura de tela indisponível neste dispositivo: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun refreshUi() {
@@ -145,19 +160,31 @@ class ShareScreenActivity : AppCompatActivity() {
             txtA11y.text = "⚠ Controle de Toque (Acessibilidade): Desativado (somente visualização)"
             txtA11y.setTextColor(Color.parseColor("#FBBF24"))
         }
-        txtStatus.text = if (ScreenShareService.isRunning) ScreenShareService.statusText else "Desligado — Toque abaixo para compartilhar"
+        txtStatus.text = if (ScreenShareService.isRunning) {
+            ScreenShareService.statusText
+        } else {
+            "⚠ Desligado — Clique no botão verde acima antes de conectar!"
+        }
         refreshButtonState()
     }
 
     private fun refreshButtonState() {
         if (ScreenShareService.isRunning) {
-            btnToggle.text = "Parar Compartilhamento"
+            btnToggle.text = "■ Parar Compartilhamento"
             btnToggle.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#DC2626"))
             btnToggle.setTextColor(Color.WHITE)
+            txtStatus.setTextColor(Color.parseColor("#00E5A0"))
+            imgQr.alpha = 1.0f
+            txtQrHint.text = "● ATIVO — Escaneie o QR Code ou toque neste dispositivo no Wi-Fi!"
+            txtQrHint.setTextColor(Color.parseColor("#00E5A0"))
         } else {
-            btnToggle.text = "Iniciar Compartilhamento de Tela"
+            btnToggle.text = "▶ Iniciar Compartilhamento de Tela"
             btnToggle.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#00E5A0"))
             btnToggle.setTextColor(Color.parseColor("#071318"))
+            txtStatus.setTextColor(Color.parseColor("#FBBF24"))
+            imgQr.alpha = 0.35f
+            txtQrHint.text = "Ative o compartilhamento acima para liberar a conexão"
+            txtQrHint.setTextColor(Color.parseColor("#FBBF24"))
         }
     }
 
@@ -179,18 +206,26 @@ class ShareScreenActivity : AppCompatActivity() {
     }
 
     private fun getLocalIpv4(): String {
+        var fallback = ""
         try {
             val ifs = NetworkInterface.getNetworkInterfaces()
             while (ifs.hasMoreElements()) {
                 val ni = ifs.nextElement()
                 if (!ni.isUp || ni.isLoopback) continue
+                val n = ni.name.lowercase()
                 val addrs = ni.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val a = addrs.nextElement()
-                    if (a is Inet4Address && !a.isLoopbackAddress) return a.hostAddress ?: ""
+                    if (a is Inet4Address && !a.isLoopbackAddress) {
+                        val ip = a.hostAddress ?: continue
+                        if (n.startsWith("wlan") || n.startsWith("eth") || n.startsWith("en")) {
+                            return ip
+                        }
+                        if (fallback.isEmpty()) fallback = ip
+                    }
                 }
             }
         } catch (_: Exception) {}
-        return ""
+        return fallback
     }
 }

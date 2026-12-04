@@ -96,6 +96,20 @@ namespace ZeroDeskHost
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
 
+        public static bool TryGetNormalizedCursor(out ushort nx, out ushort ny)
+        {
+            nx = 32768; ny = 32768;
+            POINT pt;
+            if (!GetCursorPos(out pt)) return false;
+            int sw = Math.Max(2, GetSystemMetrics(0));
+            int sh = Math.Max(2, GetSystemMetrics(1));
+            int cx = Math.Max(0, Math.Min(sw - 1, pt.X));
+            int cy = Math.Max(0, Math.Min(sh - 1, pt.Y));
+            nx = (ushort)((long)cx * 65535L / (sw - 1));
+            ny = (ushort)((long)cy * 65535L / (sh - 1));
+            return true;
+        }
+
         private static void EnsureInputDesktop()
         {
             try

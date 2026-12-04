@@ -18,14 +18,14 @@
         <ImageView
             android:layout_width="42dp"
             android:layout_height="42dp"
-            android:src="@drawable/ic_launcher_zd"
-            android:contentDescription="ZeroDesk" />
+            android:contentDescription="ZeroDesk"
+            android:src="@drawable/ic_launcher_zd" />
 
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:layout_marginStart="12dp"
+            android:layout_weight="1"
             android:orientation="vertical">
 
             <TextView
@@ -56,15 +56,15 @@
             android:paddingTop="5dp"
             android:paddingEnd="10dp"
             android:paddingBottom="5dp"
-            android:text="v1.1.0 ↻"
+            android:text="v1.1.1 ↻"
             android:textColor="@color/accent_emerald"
             android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnSettings"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_key_btn"
             android:clickable="true"
             android:focusable="true"
@@ -74,48 +74,71 @@
             android:textSize="16sp" />
     </LinearLayout>
 
-    <!-- Action Buttons -->
+    <!-- Action Buttons (wrap_content + minHeight + zero vertical inset = NEVER clips text!) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginBottom="10dp">
+        android:layout_marginBottom="10dp"
+        android:orientation="horizontal">
 
         <Button
             android:id="@+id/btnScanQr"
             android:layout_width="0dp"
-            android:layout_height="48dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:layout_marginEnd="8dp"
             android:backgroundTint="@color/accent_emerald"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="48dp"
+            android:paddingStart="10dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="10dp"
             android:text="Escanear QR Code"
             android:textAllCaps="false"
             android:textColor="#071318"
+            android:textSize="13sp"
             android:textStyle="bold" />
 
         <Button
             android:id="@+id/btnAddManual"
             android:layout_width="0dp"
-            android:layout_height="48dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:layout_marginStart="8dp"
             android:backgroundTint="#1E293B"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="48dp"
+            android:paddingStart="10dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="10dp"
             android:text="+ Adicionar por ID"
             android:textAllCaps="false"
             android:textColor="@color/text_primary"
+            android:textSize="13sp"
             android:textStyle="bold" />
     </LinearLayout>
 
     <Button
         android:id="@+id/btnShareThisScreen"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="wrap_content"
         android:layout_marginBottom="16dp"
         android:backgroundTint="#172554"
-        android:text="📱 Compartilhar esta Tela (Controlar pelo Windows / Android)"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minHeight="46dp"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp"
+        android:text="📱 Compartilhar esta Tela (Modo Host)"
         android:textAllCaps="false"
         android:textColor="#93C5FD"
-        android:textSize="12.5sp"
+        android:textSize="13sp"
         android:textStyle="bold" />
 
     <ScrollView
@@ -129,16 +152,16 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Saved Computers -->
+            <!-- Saved Devices -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:text="MEUS COMPUTADORES"
+                android:letterSpacing="0.08"
+                android:text="MEUS DISPOSITIVOS"
                 android:textColor="@color/text_secondary"
                 android:textSize="11sp"
-                android:textStyle="bold"
-                android:letterSpacing="0.08" />
+                android:textStyle="bold" />
 
             <LinearLayout
                 android:id="@+id/containerSaved"
@@ -150,14 +173,14 @@
                 android:id="@+id/txtNoSaved"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
                 android:background="@drawable/bg_card"
                 android:padding="16dp"
-                android:text="Nenhum notebook salvo ainda.\nEscaneie o QR Code no ZeroDesk Host do Windows ou clique em '+ Adicionar por ID'."
+                android:text="Nenhum dispositivo salvo ainda.\nEscaneie o QR Code no ZeroDesk Host do Windows ou no modo 'Compartilhar esta Tela' de outro Android."
                 android:textColor="@color/text_secondary"
-                android:textSize="13sp"
-                android:layout_marginBottom="16dp" />
+                android:textSize="13sp" />
 
-            <!-- Auto-discovered LAN Computers -->
+            <!-- Auto-discovered LAN Devices -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -170,11 +193,11 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
+                    android:letterSpacing="0.08"
                     android:text="ENCONTRADOS NO WI-FI LOCAL"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08" />
+                    android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -196,7 +219,7 @@
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_card"
                 android:padding="14dp"
-                android:text="Abra o ZeroDeskHost.exe no notebook conectado ao mesmo Wi-Fi para aparecer automaticamente aqui com latência ultra-baixa."
+                android:text="Abra o ZeroDeskHost.exe no Windows ou ative 'Compartilhar esta Tela' em outro Android na mesma rede Wi-Fi para aparecer automaticamente aqui."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>

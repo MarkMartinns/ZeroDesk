@@ -54,6 +54,25 @@ namespace ZeroDeskHost
             RefreshQrCode();
             RefreshNetworkLabels();
 
+            // Automatically enable Windows boot auto-start (background tray mode) on first run
+            if (!_cfg.AutoStartInitialized)
+            {
+                _cfg.AutoStartInitialized = true;
+                _cfg.Save();
+                SetAutoStart(true);
+                _chkAutoStart.Checked = true;
+            }
+
+            // Minimize cleanly to System Tray when user clicks the window minimize button
+            this.Resize += (s, e) =>
+            {
+                if (this.WindowState == FormWindowState.Minimized)
+                {
+                    this.Hide();
+                    this.ShowInTaskbar = false;
+                }
+            };
+
             _server.OnStatsUpdated += stats => BeginInvokeSafe(() => UpdateStatsUi(stats));
             _server.OnLog += msg => BeginInvokeSafe(() => RefreshNetworkLabels());
 

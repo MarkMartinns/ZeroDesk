@@ -455,6 +455,22 @@ namespace ZeroDeskHost
                 case Protocol.MSG_INPUT:
                     InputInjector.HandleInputPacket(payload, 0, payload.Length);
                     _inputTriggeredFrame = true;
+                    // Immediately echo real Windows cursor position so Android zoom locks dead-center on the arrow with ~2ms latency!
+                    if (payload.Length >= 1 && (payload[0] == Protocol.INPUT_MOUSE_MOVE_REL || payload[0] == Protocol.INPUT_MOUSE_MOVE_ABS))
+                    {
+                        ushort cnx, cny;
+                        if (InputInjector.TryGetNormalizedCursor(out cnx, out cny))
+                        {
+                            byte[] cp = new byte[5];
+                            cp[0] = Protocol.CTRL_CURSOR_POS;
+                            Protocol.WriteU16(cp, 1, cnx);
+                            Protocol.WriteU16(cp, 3, cny);
+                            if (session.UdpPeer != null)
+                                SendUdpPacket(session.UdpPeer, session.Token, Protocol.MSG_CTRL, Protocol.FLAG_ENCRYPTED, 0, 0, 1, cp, 0, cp.Length, session.StreamKey);
+                            else
+                                session.TryEnqueueControl(Protocol.MSG_CTRL, 0, 0, cp);
+                        }
+                    }
                     break;
 
                 case Protocol.MSG_PING:
