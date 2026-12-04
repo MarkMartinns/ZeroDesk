@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <strong>Substituto ultraleve e de latência quase zero para o Chrome Remote Desktop.</strong><br/>
+  <strong>Controle remoto ultraleve e de latência quase zero entre Windows e Android.</strong><br/>
   Captura por GPU no Windows, decodificação nativa por hardware no Android, áudio em tempo real e conexão automática sem VPN nem abertura manual de portas.
 </p>
 
@@ -64,17 +64,16 @@ flowchart LR
 
 ---
 
-## 📊 Comparativo Técnico
+## 📊 Especificações Técnicas
 
-| Aspecto | Chrome Remote Desktop | ⚡ ZeroDesk |
-| :--- | :---: | :---: |
-| **Codificação no Notebook** | Software / WebRTC conservador | **Hardware Intel Quick Sync H.264** (`~3,3 ms`) |
-| **B-Frames / Jitter Buffer** | Buffer adaptativo alto | **0 B-Frames + Zero Jitter Buffer** |
-| **Latência no Wi-Fi Local** | ~80 – 220 ms | **~10 – 25 ms** |
-| **Latência via Cabo USB (`adb`)** | Não suporta direto | **~8 – 15 ms** |
-| **Acesso fora de casa** | Via servidores Google | **P2P Direto (STUN) + Túnel WSS sem VPN** |
-| **Tamanho do Host Windows** | Serviço pesado + extensão | **102 KB (`.exe` único)** |
-| **Consumo em Standby** | Processo residente contínuo | **0% CPU / 0% GPU** (encoder sob demanda) |
+| Componente | Detalhe |
+| :--- | :--- |
+| **Codificação de Vídeo (Windows)** | Hardware Intel Quick Sync H.264 MFT (`~3,3 ms/quadro` em `1366×768 @ 60 FPS`) + fallback automático Media Foundation |
+| **Pipeline de Baixa Latência** | `AVLowLatencyMode`, **0 B-Frames** e **Zero Jitter Buffer** com descarte imediato de quadros atrasados |
+| **Decodificação (Android)** | `MediaCodec` H.264 por hardware direto no `SurfaceView` (`KEY_LOW_LATENCY` + prioridade em tempo real) |
+| **Áudio em Tempo Real** | WASAPI Loopback (10 ms) → Stereo IMA-ADPCM → `AudioTrack` (`PERFORMANCE_MODE_LOW_LATENCY`) |
+| **Latência Típica** | **~8 – 15 ms** (Cabo USB) • **~10 – 25 ms** (Wi-Fi Local) • **~25 – 55 ms** (Internet P2P UDP) |
+| **Host Windows** | Executável único de **~102 KB** sem dependências externas • **0% CPU / 0% GPU** em standby |
 
 ---
 
