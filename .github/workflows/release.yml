@@ -227,11 +227,12 @@ jobs:
           TAG: ${{ needs.build-android.outputs.tag_name }}
           VER: ${{ needs.build-android.outputs.version_name }}
         run: |
-          NOTES="## ⚡ ZeroDesk ${TAG}
+          cat <<EOF > release-notes.md
+          ## ⚡ ZeroDesk ${TAG}
 
           ### 🚀 Novidades
           - **Modo 4G / CGNAT completo de Android ↔ Android (e Windows → Android):**
-            - Túnel Cloudflare Quick Tunnel (WSS porta 443, sem VPN e sem conta) embutido nativamente no Android (`arm64-v8a` + `armeabi-v7a`) ao compartilhar a tela!
+            - Túnel Cloudflare Quick Tunnel (WSS porta 443, sem VPN e sem conta) embutido nativamente no Android (\`arm64-v8a\` + \`armeabi-v7a\`) ao compartilhar a tela!
             - Suporte a servidor WebSocket RFC 6455 + UPnP IGD automático + Multi-STUN IPv4 + UDP Hole Punching multi-porta no Host Android.
             - Controle dinâmico de qualidade (60fps / 720p / 4G) no Host Android e suporte a Túnel 4G/CGNAT no Viewer Windows.
 
@@ -239,7 +240,8 @@ jobs:
           - **Android:** \`ZeroDesk.apk\` (instale no celular/projetor — atualizações futuras serão detectadas automaticamente pelo app!)
           - **Windows:** \`ZeroDeskHost.exe\` (execute no PC; inclui serviço SYSTEM para UAC e Túnel 4G/CGNAT)
 
-          Compilado e assinado automaticamente via **GitHub Actions**."
+          Compilado e assinado automaticamente via **GitHub Actions**.
+          EOF
 
           REPO="${{ github.repository }}"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
@@ -248,5 +250,5 @@ jobs:
             gh release create "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe \
               --target "${{ github.sha }}" \
               --title "ZeroDesk ${TAG}" \
-              --notes "$NOTES"
+              --notes-file release-notes.md
           fi
