@@ -1,18 +1,32 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="ZeroDesk — Controle Remoto Ultra-Rápido" width="100%" />
+  <img src="docs/banner.svg" alt="ZeroDesk — Controle Remoto Bidirecional Ultra-Rápido" width="100%" />
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows_Host-C%23_%7C_102_KB-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows Host" />
-  <img src="https://img.shields.io/badge/Android_Client-Kotlin_%7C_API_24%2B-3DDC84?style=for-the-badge&logo=android&logoColor=071318" alt="Android Client" />
-  <img src="https://img.shields.io/badge/Encode-Intel_Quick_Sync_H.264_(~3.3ms)-00E5A0?style=for-the-badge" alt="Hardware Encode" />
-  <img src="https://img.shields.io/badge/Auto_Update-GitHub_Releases-A855F7?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Auto-Update" />
+  <img src="https://img.shields.io/badge/Windows-Host_%2B_Viewer_(~162_KB)-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/Android-Cliente_%2B_Host_(API_24%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=071318" alt="Android" />
+  <img src="https://img.shields.io/badge/Lat%C3%AAncia-Hardware_H.264_(~3.3ms)-00E5A0?style=for-the-badge" alt="Hardware H.264" />
+  <img src="https://img.shields.io/badge/Auto_Update-GitHub_Releases-A855F7?style=for-the-badge&logo=github&logoColor=white" alt="Auto-Update" />
   <img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" />
 </p>
 
 <p align="center">
-  <strong>Controle remoto ultraleve e de latência quase zero entre Windows e Android.</strong><br/>
-  Captura por GPU no Windows, decodificação nativa por hardware no Android, áudio em tempo real e conexão automática sem VPN nem abertura manual de portas.
+  <a href="https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDesk.apk">
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Baixar_APK-Android-00E5A0?style=for-the-badge&logo=android&logoColor=071318" height="38" alt="Baixar ZeroDesk.apk" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDeskHost.exe">
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Baixar_EXE-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Baixar ZeroDeskHost.exe" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/MarkMartinns">
+    <img src="https://img.shields.io/badge/GitHub-%40MarkMartinns-181717?style=for-the-badge&logo=github&logoColor=white" height="38" alt="GitHub @MarkMartinns" />
+  </a>
+</p>
+
+<p align="center">
+  <strong>Controle remoto ultraleve, bidirecional e de latência quase zero entre Windows e Android.</strong><br/>
+  Controle seu PC pelo celular, controle seu Android pelo PC ou controle um Android por outro — com vídeo por hardware, áudio em tempo real, auto-update automático e zero VPN.
 </p>
 
 ---
@@ -21,45 +35,41 @@
 
 | Recurso | Como funciona no ZeroDesk |
 | :--- | :--- |
-| ⚡ **Vídeo em Latência Quase Zero** | Captura via **DXGI Desktop Duplication** + codificação por hardware **Intel Quick Sync Video H.264 MFT** (`AVLowLatencyMode = true`, **0 B-frames**, ~3,3 ms/quadro) e decodificação direta em GPU no Android (`MediaCodec` → `SurfaceView` com `KEY_LOW_LATENCY` e zero jitter buffer). |
-| 🌐 **Acesso Remoto Sem VPN** | Cascata inteligente em **3 camadas**: Wi-Fi Local direto → P2P UDP Hole Punching (STUN + UPnP) → Túnel Internet Fallback (`wss://` via Cloudflare Quick Tunnel) para redes 4G/5G com CGNAT restrito. |
-| 🔊 **Áudio de Baixa Latência** | Captura **WASAPI Loopback** em blocos de 10 ms com compressão **IMA-ADPCM** (0 ms de atraso algorítmico e supressão de silêncio) reproduzida via `AudioTrack` em `PERFORMANCE_MODE_LOW_LATENCY`. |
-| 🖱️ **Trackpad + Toque Direto** | Alternância instantânea na tela entre modo **Trackpad** (alta precisão com aceleração e gestos multi-toque) e modo **Toque Direto** (toque exato + pinça para zoom de até `3.5x`). |
-| ⌨️ **Teclado PT-BR + Atalhos** | Teclado Android completo com injeção Unicode UTF-16 (acentos `ç`, `á`, `ã`, `é`, `ó` funcionam perfeitamente) + barra rápida retrátil (`Ctrl`, `Alt`, `Shift`, `Win`, `Esc`, `Tab`, `Alt+Tab`, `Ctrl+C/V/Z`, setas e `F1–F12`). |
-| 🔒 **Segurança Ponta a Ponta** | Proteção por **PIN** via desafio-resposta **HMAC-SHA256** (o PIN nunca trafega em texto puro), sinalização cifrada com **AES-256-CBC + HMAC-SHA256**, P2P UDP cifrado com **ChaCha20** e túnel protegido via **TLS (`wss://`)**. |
-| 🪶 **Host Invisível na Bandeja** | Executável único de **~102 KB** sem dependências externas, ícone na bandeja do sistema (*System Tray*), início automático opcional com o Windows, QR Code gerado nativamente e **0% de uso de CPU/GPU** em standby. |
-| 🔄 **Auto-Update via GitHub Releases** | O app Android consulta automaticamente `releases/latest` neste repositório ao abrir (ou pelo botão `v1.0.0 ↻`), exibe as novidades, baixa o novo `.apk` com barra de progresso e abre o instalador nativo via `FileProvider`. |
+| 🔄 **Controle Bidirecional Completo** | **Android → Windows**, **Windows → Android** e **Android → Android** (sem root! Usa `MediaProjection` + `MediaCodec` + `AccessibilityService` no Android e decodificador nativo Media Foundation H.264 no Windows). |
+| ⚡ **Vídeo em Latência Quase Zero** | Captura **DXGI Desktop Duplication** + codificação **Intel Quick Sync Video H.264** (`AVLowLatencyMode`, **0 B-frames**, ~3,3 ms/quadro) e decodificação direta em GPU no Android (`MediaCodec` → `SurfaceView`, `KEY_LOW_LATENCY`, zero jitter buffer). |
+| 🌐 **Conexão Automática Sem VPN** | Cascata em **3 camadas**: Wi-Fi Local direto → Internet P2P UDP Hole Punching (STUN + UPnP) → Túnel Fallback (`wss://` via Cloudflare Quick Tunnel) para redes 4G/5G com CGNAT restrito. |
+| 🔊 **Áudio em Tempo Real** | Captura **WASAPI Loopback** em blocos de 10 ms com compressão **IMA-ADPCM** (0 ms de atraso algorítmico) reproduzida via `AudioTrack` (`PERFORMANCE_MODE_LOW_LATENCY`) e `waveOut`. |
+| 🖱️ **Trackpad Calibrado + Zoom Inteligente** | Modo **Trackpad** suave com sensibilidade ajustável, modo **Toque Direto**, rotação **Em pé ↔ Deitado** sem desconectar e **zoom que acompanha automaticamente o cursor do mouse**! |
+| ⌨️ **Teclado PT-BR + Atalhos + Navegação Android** | Teclado Android completo com acentos em português (`ç`, `á`, `ã`, `é`, `ó`), barra de atalhos (`Ctrl`, `Alt`, `Shift`, `Win`, `Alt+Tab`, `F1–F12`) e botões Android (`◀ Voltar`, `● Início`, `▢ Recentes`). |
+| 🚀 **Auto-Update Automático** | No **Windows**, baixa, substitui e reinicia sozinho silenciosamente. No **Android**, detecta novas Releases do GitHub automaticamente e instala com 1 toque. |
+| 🔒 **Segurança Ponta a Ponta** | PIN autenticado por desafio-resposta **HMAC-SHA256**, sinalização cifrada com **AES-256-CBC + HMAC-SHA256**, P2P UDP cifrado com **ChaCha20** e túnel protegido por **TLS (`wss://`)**. |
 
 ---
 
-## 🏗️ Arquitetura e Fluxo de Conexão
+## 🏗️ Arquitetura Bidirecional
 
 ```mermaid
 flowchart LR
-    subgraph WIN["💻 Notebook Windows (ZeroDeskHost.exe)"]
-        DXGI["DXGI Desktop Duplication\n+ Cursor Compositor"] --> QSV["Intel Quick Sync H.264\nAVLowLatencyMode (~3.3ms)"]
-        WASAPI["WASAPI Loopback\n10ms Stereo"] --> ADPCM["IMA-ADPCM\n(0ms delay)"]
-        INP["Win32 SendInput\nMouse + VK + Unicode"]
+    subgraph WIN["💻 Windows (ZeroDeskHost.exe)"]
+        WHOST["Host: DXGI + Intel QSV H.264\nWASAPI Audio + SendInput Admin"]
+        WVIEW["Viewer: Media Foundation H.264\nWaveOut Audio + Barra Android"]
     end
 
-    subgraph NET["🌐 Conexão Automática Sem VPN (3 Camadas)"]
+    subgraph NET["🌐 Transporte Automático Sem VPN"]
         T1["1º Wi-Fi Local / USB\nRaw TCP_NODELAY (~10-25ms)"]
         T2["2º Internet P2P Direto\nUDP STUN/UPnP + ChaCha20 (~25-55ms)"]
         T3["3º Túnel 4G/CGNAT\nCloudflare WSS TLS (~45-90ms)"]
     end
 
-    subgraph AND["📱 Celular Android (ZeroDesk.apk)"]
-        MC["MediaCodec Hardware H.264\nKEY_LOW_LATENCY → SurfaceView"]
-        AT["AudioTrack\nPERFORMANCE_MODE_LOW_LATENCY"]
-        TOUCH["TouchController\nTrackpad / Toque Direto / Teclado"]
+    subgraph AND["📱 Android (ZeroDesk.apk)"]
+        ACLIENT["Cliente: MediaCodec Surface\nTrackpad / Toque / Zoom Segue Mouse"]
+        AHOST["Host: MediaProjection + MediaCodec\nAccessibilityService (Sem Root)"]
     end
 
-    QSV --> NET
-    ADPCM --> NET
-    NET --> MC
-    NET --> AT
-    TOUCH --> NET
-    NET --> INP
+    WHOST <--> NET
+    WVIEW <--> NET
+    NET <--> ACLIENT
+    NET <--> AHOST
 ```
 
 ---
@@ -68,164 +78,72 @@ flowchart LR
 
 | Componente | Detalhe |
 | :--- | :--- |
-| **Codificação de Vídeo (Windows)** | Hardware Intel Quick Sync H.264 MFT (`~3,3 ms/quadro` em `1366×768 @ 60 FPS`) + fallback automático Media Foundation |
-| **Pipeline de Baixa Latência** | `AVLowLatencyMode`, **0 B-Frames** e **Zero Jitter Buffer** com descarte imediato de quadros atrasados |
-| **Decodificação (Android)** | `MediaCodec` H.264 por hardware direto no `SurfaceView` (`KEY_LOW_LATENCY` + prioridade em tempo real) |
-| **Áudio em Tempo Real** | WASAPI Loopback (10 ms) → Stereo IMA-ADPCM → `AudioTrack` (`PERFORMANCE_MODE_LOW_LATENCY`) |
+| **Vídeo Windows (Host & Viewer)** | Intel Quick Sync H.264 MFT (`~3,3 ms/quadro`) + Decodificador nativo Media Foundation H.264 (`~4,8 ms/quadro`) |
+| **Vídeo Android (Cliente & Host)** | `MediaCodec` H.264 por hardware (`KEY_LOW_LATENCY`, `COLOR_FormatSurface`, 0 B-frames, zero jitter buffer) |
+| **Áudio em Tempo Real** | WASAPI Loopback (10 ms) → Stereo IMA-ADPCM → `AudioTrack` / `waveOut` |
 | **Latência Típica** | **~8 – 15 ms** (Cabo USB) • **~10 – 25 ms** (Wi-Fi Local) • **~25 – 55 ms** (Internet P2P UDP) |
-| **Host Windows** | Executável único de **~102 KB** sem dependências externas • **0% CPU / 0% GPU** em standby |
+| **Executável Windows** | Arquivo único **~162 KB** com ícone próprio, bandeja do sistema e **0% CPU / 0% GPU** em standby |
 
 ---
 
-## 🚀 Instalação Rápida
+## 🚀 Como Usar
 
-> 💡 **Dica:** Os binários prontos ([`ZeroDesk.apk`](../../releases/latest) e [`ZeroDeskHost.exe`](../../releases/latest)) estão disponíveis diretamente na aba **[Releases](../../releases)** deste repositório — você pode baixar o APK direto pelo celular!
+### 💻 1. Controlar o Windows pelo Android
+1. Baixe e execute [**`ZeroDeskHost.exe`**](https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDeskHost.exe) no Windows (aceite o Firewall e o privilégio de Administrador para controlar também janelas elevadas).
+2. Baixe e instale [**`ZeroDesk.apk`**](https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDesk.apk) no Android.
+3. No app Android, toque em **Escanear QR Code** (ou toque no notebook encontrado automaticamente no Wi-Fi) para parear e salvar em **Meus Computadores**.
 
-### 1️⃣ No Notebook (Windows 10/11)
-1. Baixe **`ZeroDeskHost.exe`** na aba **[Releases](../../releases)** e execute (não exige instalação nem runtimes extras).
-2. Quando o Firewall do Windows solicitar permissão, marque **Permitir acesso** (Redes Privadas e Públicas).
-3. O painel exibirá seu **ID do Notebook**, **PIN de 6 dígitos** e um **QR Code** de pareamento.
-4. *(Recomendado para 4G/5G com CGNAT)*: clique em **"Ativar Túnel 4G/CGNAT (Sem VPN)"** no painel para baixar e ativar automaticamente o `cloudflared.exe`.
-5. Marque **"Iniciar com o Windows"** para mantê-lo sempre pronto na bandeja do sistema.
+### 📱 2. Controlar um Android pelo Windows (ou por outro Android)
+1. No celular Android que será controlado, toque em **📱 Compartilhar esta Tela**.
+2. Ative o serviço **ZeroDesk Controle Remoto** em *Acessibilidade* (apenas uma vez, sem root) para liberar toques, gestos e digitação remota.
+3. Toque em **Iniciar Compartilhamento de Tela** — o celular exibirá seu **ID**, **PIN** e **QR Code** e aparecerá automaticamente no Wi-Fi!
+4. Para controlar pelo **Windows**: clique em **📱 Controlar Android ou Outro PC** no painel do `ZeroDeskHost.exe`, escolha o aparelho (ou digite ID + PIN) e conecte!
+5. Para controlar por **outro Android**: escaneie o QR Code ou conecte pelo ID + PIN normalmente no app **ZeroDesk**!
 
-### 2️⃣ No Celular (Android 7.0+)
-1. Baixe e instale **`ZeroDesk.apk`** pela aba **[Releases](../../releases)** (habilitando *"Instalar apps desconhecidos"* se solicitado).
-2. Abra o **ZeroDesk** e toque em **Escanear QR Code** apontando para a tela do notebook — ou toque no notebook exibido automaticamente em **Encontrados no Wi-Fi Local**.
-3. O notebook ficará salvo em **Meus Computadores** para reconexão em 1 toque de qualquer lugar.
-
-### ⚡ Bônus: Modo Cabo USB (~8–15 ms)
-Com a Depuração USB ativada no Android e o cabo conectado ao notebook:
+### ⚡ Dica: Modo Cabo USB (~8–15 ms)
+Com a Depuração USB ativada no Android:
 ```powershell
 adb reverse tcp:59000 tcp:59000
 ```
-No app Android, adicione/conecte usando IP `127.0.0.1` e o seu PIN.
+No app Android, conecte usando o IP `127.0.0.1` e o seu PIN.
 
 ---
 
-## 🎮 Guia de Gestos e Controles
+## 🎮 Gestos, Rotação e Configurações
 
-### Modo Trackpad *(Padrão)*
-| Gesto | Ação no Windows |
+| Gesto (Modo Trackpad) | Ação |
 | :--- | :--- |
-| **Arrastar 1 dedo** | Move o cursor com curva de aceleração suave |
+| **Arrastar 1 dedo** | Move o cursor com precisão (sensibilidade configurável em `⚙`) |
 | **Toque rápido (1 dedo)** | Clique esquerdo |
-| **Toque duplo + segurar e arrastar** | Arrasta janelas / seleciona texto |
+| **Toque duplo + segurar e arrastar** | Arrastar janelas / selecionar texto |
 | **Toque com 2 dedos** | Clique direito |
 | **Arrastar com 2 dedos** | Scroll vertical e horizontal |
-| **Pinça (2 dedos)** | Zoom na tela (`1.0x` até `3.5x`) |
+| **Pinça (2 dedos)** | Zoom (`1.0x` até `3.5x`) — **acompanha o cursor automaticamente!** |
 
-### Modo Toque Direto *(Alternável na barra superior)*
-| Gesto | Ação no Windows |
+- **Botão `Girar` no HUD:** alterna entre tela **Deitada** e **Em pé** sem desconectar (no modo Em pé, a metade inferior vira um trackpad amplo abaixo da imagem).
+- **Botão `⚙` (Configurações):** ajuste a sensibilidade do trackpad e do scroll, ative/desative o zoom que acompanha o mouse, defina a qualidade padrão, acesse a licença, informações e apoio ao desenvolvedor.
+
+---
+
+## ❤️ Apoie o Desenvolvimento
+
+O **ZeroDesk** é gratuito, open-source e sem anúncios. Se ele facilitar o seu dia a dia, você pode apoiar o projeto diretamente pelas chaves abaixo:
+
+| Rede / Moeda | Endereço |
 | :--- | :--- |
-| **Toque em qualquer ponto** | Clique esquerdo exato naquela posição |
-| **Segurar pressionado** | Clique direito no ponto tocado |
-| **Arrastar** | Arrastar e soltar direto |
-| **Pinça / 2 dedos** | Zoom e navegação pela área ampliada |
+| **USDT (ERC-20)** | `0x657d8ad06ef005e590d865deb250c132d6b41881` |
+| **Bitcoin (BTC)** | `14jUUczHn9KrGJNCuFCR6GaEXgsUniri46` |
 
-### Barra Flutuante (HUD)
-- Toque em **⚡** para recolher/expandir o HUD e deixar 100% da tela livre.
-- Exibe telemetria ao vivo: modo de transporte (`Wi-Fi Local`, `P2P Direto`, `Túnel`), **FPS real** e **RTT (ms)**.
-- Botões rápidos para alternar **Trackpad/Toque**, **Teclado**, **Atalhos**, **Som ON/Mudo**, **Qualidade (`60 FPS` / `720p` / `4G 30`)** e **Reset Zoom (`1:1`)**.
+Muito obrigado pelo seu apoio! ❤️
 
 ---
 
-## 🔐 Arquitetura de Segurança
+## 👨‍💻 Créditos & Licença
 
-- **Autenticação por PIN sem exposição:** desafio-resposta mútuo com nonces aleatórios de 128 bits + **HMAC-SHA256** (`ZD_AUTH_V1`).
-- **Sinalização cifrada:** a descoberta de endpoints pela internet (`ntfy.sh`) usa tópico ofuscado por HMAC do `HostID` e payload **Encrypt-then-MAC (`AES-256-CBC` + `HMAC-SHA256`)** derivado de `(HostID + PIN)`.
-- **Tráfego de mídia e entrada protegido:** pacotes P2P UDP (vídeo, áudio e teclado/mouse) são cifrados por pacote com **ChaCha20** (RFC 7539) com chave de sessão efêmera; o túnel fallback trafega sobre **TLS (`wss://`)**.
-
----
-
-## 📁 Estrutura do Projeto
-
-```text
-ZeroDesk/
-├── docs/
-│   └── banner.svg               # Banner vetorial do projeto
-├── windows-host/                # Host nativo Windows em C# (.NET Framework 4.x)
-│   ├── Program.cs               # Bootstrap, instância única e DPI awareness
-│   ├── Config.cs                # Persistência de ID, PIN e preferências
-│   ├── ScreenCapture.cs         # DXGI Desktop Duplication + cursor + fallback GDI
-│   ├── H264Encoder.cs           # Media Foundation H.264 MFT (Intel QSV Async + Sync)
-│   ├── AudioCapture.cs          # WASAPI Loopback + codificador IMA-ADPCM 10ms
-│   ├── InputInjector.cs         # Win32 SendInput (mouse, VK, combos, Unicode PT-BR)
-│   ├── NatTraversal.cs          # STUN RFC 5389, UPnP IGD, sinalização AES e cloudflared
-│   ├── NetworkServer.cs         # TCP Raw + WebSocket RFC 6455 + UDP P2P + descoberta LAN
-│   ├── Crypto.cs                # HMAC-SHA256, AES-256-CBC/HMAC e ChaCha20
-│   ├── Protocol.cs              # Protocolo binário compartilhado
-│   ├── QrGenerator.cs           # Gerador ISO 18004 QR Code em C# puro
-│   ├── TrayUI.cs                # Painel escuro WinForms + ícone na bandeja
-│   └── build.ps1                # Script de compilação usando csc.exe nativo do Windows
-└── android-app/                 # Cliente nativo Android em Kotlin
-    └── app/src/main/java/com/zerodesk/app/
-        ├── MainActivity.kt      # Meus Computadores, descoberta LAN e leitor QR
-        ├── RemoteActivity.kt    # Sessão em tela cheia, HUD, teclado e barra de atalhos
-        ├── VideoDecoder.kt      # MediaCodec H.264 hardware em baixa latência
-        ├── AudioPlayer.kt       # Decodificador IMA-ADPCM + AudioTrack low-latency
-        ├── ZeroDeskClient.kt    # Motor inteligente de conexão em 3 camadas
-        ├── LanDiscovery.kt      # Descoberta UDP broadcast no Wi-Fi local
-        ├── NatClient.kt         # Cliente STUN + sinalização cifrada
-        ├── TouchController.kt   # Gestos Trackpad, Toque Direto e zoom por pinça
-        ├── Crypto.kt            # Espelho byte-a-byte da criptografia do Host
-        ├── Protocol.kt          # Espelho byte-a-byte do protocolo binário
-        ├── HostStore.kt         # Persistência dos notebooks pareados
-        └── AppUpdater.kt        # Auto-update nativo vinculado ao GitHub Releases
-```
-
----
-
-## 🔄 Como Publicar Novas Versões (Compilação na Nuvem + Auto-Update)
-
-Você **não precisa compilar nada no notebook** nas próximas versões! O workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) usa os servidores do **GitHub Actions** para compilar automaticamente tanto o **`ZeroDesk.apk`** (assinado com a mesma chave salva nos *GitHub Secrets*) quanto o **`ZeroDeskHost.exe`**:
-
-- **Opção 1 — Pelo navegador (1 clique):** abra a aba **Actions → Build & Release ZeroDesk → Run workflow**, informe a nova tag (ex: `v1.0.1`) e execute.
-- **Opção 2 — Via Git tag:**
-  ```bash
-  git tag v1.0.1
-  git push origin v1.0.1
-  ```
-
-Em poucos minutos o GitHub publica a nova Release com `ZeroDesk.apk` e `ZeroDeskHost.exe` prontos — e na próxima vez que você abrir o app no celular (ou tocar em `v1.0.0 ↻`), o **ZeroDesk** baixa e instala a atualização automaticamente!
-
----
-
-## 🛠️ Como Compilar do Código-Fonte
-
-### Windows Host (`ZeroDeskHost.exe`)
-Não precisa de Visual Studio nem SDK extra — usa o compilador `csc.exe` nativo do Windows:
-```powershell
-powershell -ExecutionPolicy Bypass -File windows-host\build.ps1
-```
-O executável é gerado em `dist\ZeroDeskHost.exe`.
-
-### Android APK (`ZeroDesk.apk`)
-Requisitos: **JDK 17** e **Android SDK (API 34)**.
-
-1. Crie sua chave de assinatura local (mantida fora do Git via `.gitignore`):
-   ```powershell
-   keytool -genkeypair -keystore android-app\app\zerodesk-release.jks -alias zerodesk -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=ZeroDesk, O=ZeroDesk, C=BR"
-   ```
-2. Configure `android-app/local.properties` (não versionado):
-   ```properties
-   sdk.dir=C:\\Users\\SEU_USUARIO\\AppData\\Local\\Android\\Sdk
-   zerodesk.storePass=SUA_SENHA
-   zerodesk.keyAlias=zerodesk
-   zerodesk.keyPass=SUA_SENHA
-   ```
-3. Compile o APK de release:
-   ```powershell
-   cd android-app
-   gradle assembleRelease
-   ```
-   O APK assinado será gerado em `android-app\app\build\outputs\apk\release\app-release.apk`.
-
----
-
-## 📄 Licença
-
-Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE) para mais detalhes.
+- **Criado e desenvolvido por:** **Mark Martins** ([@MarkMartinns](https://github.com/MarkMartinns))
+- **GitHub:** [![Acessar GitHub @MarkMartinns](https://img.shields.io/badge/Acessar_GitHub-%40MarkMartinns-00E5A0?style=flat-square&logo=github&logoColor=071318)](https://github.com/MarkMartinns)
+- **Licença:** Distribuído sob a licença **MIT** — consulte [LICENSE](LICENSE).
 
 <p align="center">
-  Feito para controle remoto sem engasgos ⚡
+  Feito por <strong>Mark Martins (@MarkMartinns)</strong> ⚡
 </p>

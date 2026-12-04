@@ -16,7 +16,8 @@ data class DiscoveredHost(
     val udpPort: Int,
     val screenW: Int,
     val screenH: Int,
-    val lastSeenMs: Long
+    val lastSeenMs: Long,
+    val platform: String = "WIN"
 )
 
 class LanDiscovery(
@@ -88,7 +89,8 @@ class LanDiscovery(
                                     udpPort = parts[4].toIntOrNull() ?: 59001,
                                     screenW = parts[5].toIntOrNull() ?: 1366,
                                     screenH = parts[6].toIntOrNull() ?: 768,
-                                    lastSeenMs = System.currentTimeMillis()
+                                    lastSeenMs = System.currentTimeMillis(),
+                                    platform = parts.getOrNull(7) ?: "WIN"
                                 )
                                 found[h.hostId] = h
                                 emitSnapshot()

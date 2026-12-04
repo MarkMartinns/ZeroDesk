@@ -137,7 +137,7 @@ namespace ZeroDeskHost
                     {
                         int sw = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Width;
                         int sh = System.Windows.Forms.Screen.PrimaryScreen.Bounds.Height;
-                        string reply = string.Format("ZD_HOST|{0}|{1}|{2}|{3}|{4}|{5}",
+                        string reply = string.Format("ZD_HOST|{0}|{1}|{2}|{3}|{4}|{5}|WIN",
                             _cfg.HostId,
                             (_cfg.HostName ?? "Notebook").Replace("|", ""),
                             _cfg.TcpPort,
@@ -547,6 +547,7 @@ namespace ZeroDeskHost
             double encMsSum = 0;
             long bytesSentPeriod = 0;
             int idleFramesWithoutChange = 0;
+            ushort prevCurNx = 65535, prevCurNy = 65535;
 
             try
             {
@@ -625,6 +626,21 @@ namespace ZeroDeskHost
                     idleFramesWithoutChange = 0;
 
                     if (needKey) _forceKeyframe = false;
+
+                    // Send lightweight cursor position updates (5 bytes) so Android zoom tracks the mouse smoothly!
+                    if (capture.LastCursorNormX != prevCurNx || capture.LastCursorNormY != prevCurNy)
+                    {
+                        prevCurNx = capture.LastCursorNormX;
+                        prevCurNy = capture.LastCursorNormY;
+                        byte[] cp = new byte[5];
+                        cp[0] = Protocol.CTRL_CURSOR_POS;
+                        Protocol.WriteU16(cp, 1, prevCurNx);
+                        Protocol.WriteU16(cp, 3, prevCurNy);
+                        if (session.UdpPeer != null)
+                            SendUdpPacket(session.UdpPeer, session.Token, Protocol.MSG_CTRL, Protocol.FLAG_ENCRYPTED, 0, 0, 1, cp, 0, cp.Length, session.StreamKey);
+                        else
+                            session.TryEnqueueControl(Protocol.MSG_CTRL, 0, 0, cp);
+                    }
 
                     var encSw = Stopwatch.StartNew();
                     var frames = encoder.EncodeFrame(nv12, needKey);

@@ -38,10 +38,10 @@ namespace ZeroDeskHost
             _cfg = cfg;
             _server = server;
 
-            Icon appIcon = CreateZeroDeskIcon();
+            Icon appIcon = LoadEmbeddedIcon();
             this.Icon = appIcon;
-            this.Text = "ZeroDesk Host — Controle Remoto Ultra-Rápido";
-            this.Size = new Size(680, 470);
+            this.Text = "ZeroDesk v" + BuildInfo.Version + " — Controle Remoto Ultra-Rápido";
+            this.Size = new Size(680, 520);
             this.FormBorderStyle = FormBorderStyle.FixedSingle;
             this.MaximizeBox = false;
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -345,10 +345,98 @@ namespace ZeroDeskHost
                 Text = "Aguardando conexão  •  Encoder em standby (0% CPU/GPU)",
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = TextSub,
-                Location = new Point(24, 400),
+                Location = new Point(24, 398),
                 Size = new Size(620, 22)
             };
             this.Controls.Add(_lblTelemetry);
+
+            // Action strip: Reverse Control (Control Android / PC) + Developer Support / About
+            var btnRemoteControl = MakeFlatButton("📱 Controlar Android ou Outro PC", new Point(22, 428), new Size(295, 36), Color.FromArgb(0, 175, 125));
+            btnRemoteControl.ForeColor = Color.FromArgb(7, 19, 24);
+            btnRemoteControl.Font = new Font("Segoe UI Semibold", 9.5f);
+            btnRemoteControl.Click += (s, e) =>
+            {
+                var viewer = new RemoteViewerForm(this.Icon);
+                viewer.Show();
+            };
+            this.Controls.Add(btnRemoteControl);
+
+            var btnSupport = MakeFlatButton("❤️ Apoiar Desenvolvedor & Sobre", new Point(330, 428), new Size(315, 36), Color.FromArgb(30, 41, 64));
+            btnSupport.Font = new Font("Segoe UI Semibold", 9.2f);
+            btnSupport.Click += (s, e) => ShowSupportAndAboutDialog();
+            this.Controls.Add(btnSupport);
+        }
+
+        private void ShowSupportAndAboutDialog()
+        {
+            using (var dlg = new Form())
+            {
+                dlg.Icon = this.Icon;
+                dlg.Text = "Sobre & Apoio ao Desenvolvedor — ZeroDesk";
+                dlg.Size = new Size(490, 390);
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.BackColor = BgDark;
+                dlg.ForeColor = TextMain;
+                dlg.Font = new Font("Segoe UI", 9.2f);
+
+                dlg.Controls.Add(new Label
+                {
+                    Text = "⚡ ZeroDesk v" + BuildInfo.Version,
+                    Font = new Font("Segoe UI Semibold", 15f),
+                    ForeColor = Accent,
+                    Location = new Point(20, 16),
+                    AutoSize = true
+                });
+
+                dlg.Controls.Add(new Label
+                {
+                    Text = "Desenvolvido por Mark Martins (@MarkMartinns)  •  Licença MIT",
+                    ForeColor = TextSub,
+                    Location = new Point(22, 48),
+                    AutoSize = true
+                });
+
+                var btnGh = MakeFlatButton("🌐 Abrir GitHub (@MarkMartinns)", new Point(22, 76), new Size(430, 32), Color.FromArgb(30, 41, 64));
+                btnGh.Click += (s, e) =>
+                {
+                    try { System.Diagnostics.Process.Start("https://github.com/MarkMartinns/ZeroDesk"); } catch { }
+                };
+                dlg.Controls.Add(btnGh);
+
+                dlg.Controls.Add(new Label
+                {
+                    Text = "❤️ Apoie o desenvolvimento independente:\nO ZeroDesk é gratuito, open-source e sem anúncios. Se ele te ajuda no dia a dia,\nqualquer contribuição ajuda a manter e evoluir o projeto!",
+                    ForeColor = TextMain,
+                    Location = new Point(22, 122),
+                    Size = new Size(435, 58)
+                });
+
+                const string usdt = "0x657d8ad06ef005e590d865deb250c132d6b41881";
+                const string btc = "14jUUczHn9KrGJNCuFCR6GaEXgsUniri46";
+
+                dlg.Controls.Add(new Label { Text = "USDT (ERC-20):", ForeColor = Accent, Font = new Font("Segoe UI Semibold", 8.8f), Location = new Point(22, 188), AutoSize = true });
+                var txtUsdt = new TextBox { Text = usdt, ReadOnly = true, BackColor = CardBg, ForeColor = TextMain, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.8f), Location = new Point(22, 208), Size = new Size(340, 24) };
+                dlg.Controls.Add(txtUsdt);
+                var btnCopyUsdt = MakeFlatButton("Copiar", new Point(370, 206), new Size(82, 26), AccentBlue);
+                btnCopyUsdt.Click += (s, e) => { Clipboard.SetText(usdt); btnCopyUsdt.Text = "Copiado!"; };
+                dlg.Controls.Add(btnCopyUsdt);
+
+                dlg.Controls.Add(new Label { Text = "Bitcoin (BTC):", ForeColor = Accent, Font = new Font("Segoe UI Semibold", 8.8f), Location = new Point(22, 246), AutoSize = true });
+                var txtBtc = new TextBox { Text = btc, ReadOnly = true, BackColor = CardBg, ForeColor = TextMain, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Consolas", 8.8f), Location = new Point(22, 266), Size = new Size(340, 24) };
+                dlg.Controls.Add(txtBtc);
+                var btnCopyBtc = MakeFlatButton("Copiar", new Point(370, 264), new Size(82, 26), AccentBlue);
+                btnCopyBtc.Click += (s, e) => { Clipboard.SetText(btc); btnCopyBtc.Text = "Copiado!"; };
+                dlg.Controls.Add(btnCopyBtc);
+
+                var btnClose = MakeFlatButton("Fechar", new Point(352, 310), new Size(100, 30), Color.FromArgb(36, 44, 66));
+                btnClose.Click += (s, e) => dlg.Close();
+                dlg.Controls.Add(btnClose);
+
+                dlg.ShowDialog(this);
+            }
         }
 
         private void BuildTray(Icon icon)
@@ -579,6 +667,17 @@ namespace ZeroDeskHost
                 if (_menuAutoStart != null) _menuAutoStart.Checked = enable;
             }
             catch { }
+        }
+
+        private static Icon LoadEmbeddedIcon()
+        {
+            try
+            {
+                Icon ico = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+                if (ico != null) return ico;
+            }
+            catch { }
+            return CreateZeroDeskIcon();
         }
 
         private static Icon CreateZeroDeskIcon()

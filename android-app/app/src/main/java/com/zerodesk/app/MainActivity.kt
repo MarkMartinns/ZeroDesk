@@ -61,6 +61,14 @@ class MainActivity : AppCompatActivity() {
             AppUpdater.checkForUpdate(this, userInitiated = true)
         }
 
+        findViewById<View>(R.id.btnSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
+        findViewById<Button>(R.id.btnShareThisScreen).setOnClickListener {
+            startActivity(Intent(this, ShareScreenActivity::class.java))
+        }
+
         // Silent background check against GitHub Releases on launch
         AppUpdater.checkForUpdate(this, userInitiated = false)
 
@@ -148,7 +156,8 @@ class MainActivity : AppCompatActivity() {
 
         for (d in list) {
             val card = inflater.inflate(R.layout.item_host, containerLan, false)
-            card.findViewById<TextView>(R.id.txtHostName).text = d.name
+            val prefix = if (d.platform == "AND") "📱 " else "💻 "
+            card.findViewById<TextView>(R.id.txtHostName).text = prefix + d.name
             card.findViewById<TextView>(R.id.txtHostMeta).text = "${d.hostId}  •  ${d.lanIp} (${d.screenW}x${d.screenH})"
             card.findViewById<TextView>(R.id.txtBadge).text = "⚡ Wi-Fi"
 

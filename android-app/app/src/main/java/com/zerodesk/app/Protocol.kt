@@ -29,10 +29,12 @@ object Protocol {
     const val INPUT_KEY_VK: Byte = 0x05
     const val INPUT_KEY_UNICODE: Byte = 0x06
     const val INPUT_COMBO: Byte = 0x07
+    const val INPUT_ANDROID_NAV: Byte = 0x08
 
     const val CTRL_SET_QUALITY: Byte = 0x01
     const val CTRL_SET_AUDIO: Byte = 0x02
     const val CTRL_SCREEN_INFO: Byte = 0x03
+    const val CTRL_CURSOR_POS: Byte = 0x04
 
     const val UDP_HEADER_SIZE = 16
 
@@ -141,4 +143,6 @@ object Protocol {
         }
         return b
     }
+
+    fun androidNav(action: Int): ByteArray = byteArrayOf(INPUT_ANDROID_NAV, action.toByte())
 }

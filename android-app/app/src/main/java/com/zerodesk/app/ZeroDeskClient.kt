@@ -26,6 +26,7 @@ interface ClientCallbacks {
     fun onStatus(message: String)
     fun onConnected(transportLabel: String, screenW: Int, screenH: Int, encW: Int, encH: Int, audioOn: Boolean, discoveredLanIp: String?)
     fun onScreenInfo(screenW: Int, screenH: Int, encW: Int, encH: Int)
+    fun onCursorPosition(normX: Int, normY: Int)
     fun onVideoFrame(data: ByteArray, isKeyframe: Boolean)
     fun onAudioPacket(data: ByteArray)
     fun onTelemetry(rttMs: Long)
@@ -635,6 +636,10 @@ class ZeroDeskClient(
                     val ew = Protocol.readU16(payload, 5)
                     val eh = Protocol.readU16(payload, 7)
                     cb.onScreenInfo(sw, sh, ew, eh)
+                } else if (payload.size >= 5 && payload[0] == Protocol.CTRL_CURSOR_POS) {
+                    val nx = Protocol.readU16(payload, 1)
+                    val ny = Protocol.readU16(payload, 3)
+                    cb.onCursorPosition(nx, ny)
                 }
             }
         }

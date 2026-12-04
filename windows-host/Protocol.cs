@@ -33,11 +33,13 @@ namespace ZeroDeskHost
         public const byte INPUT_KEY_VK = 0x05;         // uint16 vk, byte down (1/0), byte flags (bit0=extended)
         public const byte INPUT_KEY_UNICODE = 0x06;    // uint16 utf16Length, UTF-16LE bytes (perfect for PT-BR accents!)
         public const byte INPUT_COMBO = 0x07;          // byte count, followed by count x uint16 vk (press all in order, release in reverse)
+        public const byte INPUT_ANDROID_NAV = 0x08;    // byte action (0=BACK, 1=HOME, 2=RECENTS, 3=NOTIFICATIONS)
 
         // Control subtypes (first byte of MSG_CTRL payload)
         public const byte CTRL_SET_QUALITY = 0x01; // byte preset (0=Ultra 60fps 5Mbps, 1=Balanced 60fps 3Mbps, 2=Mobile 30fps 1.5Mbps 720p)
         public const byte CTRL_SET_AUDIO = 0x02;   // byte enabled (0/1)
         public const byte CTRL_SCREEN_INFO = 0x03; // uint16 screenW, uint16 screenH, uint16 encW, uint16 encH
+        public const byte CTRL_CURSOR_POS = 0x04;  // uint16 normX (0..65535), uint16 normY (0..65535) for zoom-follow-mouse!
 
         public const int UDP_HEADER_SIZE = 16;
         public const int UDP_MAX_PAYLOAD = 1180; // safely below 1280 mobile/PPPoE MTU

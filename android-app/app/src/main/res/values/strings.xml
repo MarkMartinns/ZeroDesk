@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_desc">Permite que o ZeroDesk receba toques, gestos e digitação remota quando você compartilha a tela deste Android.</string>
+</resources>

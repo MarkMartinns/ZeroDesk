@@ -48,6 +48,7 @@
             android:id="@+id/btnCheckUpdate"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/bg_pill_hud"
             android:clickable="true"
             android:focusable="true"
@@ -55,10 +56,22 @@
             android:paddingTop="5dp"
             android:paddingEnd="10dp"
             android:paddingBottom="5dp"
-            android:text="v1.0.0 ↻"
+            android:text="v1.1.0 ↻"
             android:textColor="@color/accent_emerald"
             android:textSize="11sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnSettings"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_key_btn"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="⚙"
+            android:textColor="@color/text_primary"
+            android:textSize="16sp" />
     </LinearLayout>
 
     <!-- Action Buttons -->
@@ -66,7 +79,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginBottom="18dp">
+        android:layout_marginBottom="10dp">
 
         <Button
             android:id="@+id/btnScanQr"
@@ -92,6 +105,18 @@
             android:textColor="@color/text_primary"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/btnShareThisScreen"
+        android:layout_width="match_parent"
+        android:layout_height="44dp"
+        android:layout_marginBottom="16dp"
+        android:backgroundTint="#172554"
+        android:text="📱 Compartilhar esta Tela (Controlar pelo Windows / Android)"
+        android:textAllCaps="false"
+        android:textColor="#93C5FD"
+        android:textSize="12.5sp"
+        android:textStyle="bold" />
 
     <ScrollView
         android:layout_width="match_parent"

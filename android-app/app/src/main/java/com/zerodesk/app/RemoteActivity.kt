@@ -1,6 +1,7 @@
 package com.zerodesk.app
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
@@ -36,6 +37,7 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
 
     private lateinit var host: SavedHost
     private lateinit var store: HostStore
+    private lateinit var appPrefs: AppPrefs
 
     private lateinit var surfaceVideo: SurfaceView
     private lateinit var touchOverlay: View
@@ -88,6 +90,8 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         enterImmersiveMode()
 
         store = HostStore(this)
+        appPrefs = AppPrefs(this)
+        qualityPreset = appPrefs.defaultQuality
         host = SavedHost(
             hostId = intent.getStringExtra("hostId") ?: "",
             name = intent.getStringExtra("name") ?: "Notebook",
@@ -114,6 +118,7 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
         touchController = TouchController(surfaceVideo) { payload, reliable ->
             client?.sendInput(payload, reliable)
         }
+        applyPrefsToTouchController()
         touchOverlay.setOnTouchListener { v, ev -> touchController.onTouch(v, ev) }
 
         val rootRemote = findViewById<View>(R.id.rootRemote)
@@ -225,9 +230,25 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
             touchController.resetZoom()
         }
 
+        findViewById<TextView>(R.id.btnRemoteSettings).setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         findViewById<TextView>(R.id.btnDisconnect).setOnClickListener {
             finish()
         }
+    }
+
+    private fun applyPrefsToTouchController() {
+        touchController.trackpadSensitivity = appPrefs.trackpadSensitivity
+        touchController.scrollSensitivity = appPrefs.scrollSensitivity
+        touchController.zoomFollowsCursor = appPrefs.zoomFollowsCursor
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyPrefsToTouchController()
+        enterImmersiveMode()
     }
 
     private fun setupShortcutsBar() {
@@ -273,6 +294,11 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
                 releaseAllStickyModifiers()
             }, 35)
         }
+
+        // Android Reverse-Control Nav keys (for Android -> Android control!)
+        addBtn("◀ Voltar") { client?.sendInput(Protocol.androidNav(0), true) }
+        addBtn("● Início") { client?.sendInput(Protocol.androidNav(1), true) }
+        addBtn("▢ Recentes") { client?.sendInput(Protocol.androidNav(2), true) }
 
         // Sticky modifiers
         addBtn("Ctrl", true, 0x11) { toggleMod(0x11) }
@@ -504,7 +530,21 @@ class RemoteActivity : AppCompatActivity(), SurfaceHolder.Callback, ClientCallba
                 decoder?.reconfigure(encW, encH)
                 client?.requestKeyframe()
             }
+            if (qualityPreset != 0) {
+                client?.sendQualityPreset(qualityPreset)
+                btnQuality.text = when (qualityPreset) {
+                    1 -> "720p"
+                    2 -> "4G 30"
+                    else -> "60 FPS"
+                }
+            }
             updateTelemetryLabel()
+        }
+    }
+
+    override fun onCursorPosition(normX: Int, normY: Int) {
+        runOnUiThread {
+            touchController.updateRemoteCursor(normX, normY)
         }
     }
 

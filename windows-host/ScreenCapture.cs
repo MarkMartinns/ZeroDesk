@@ -12,6 +12,8 @@ namespace ZeroDeskHost
         public int OutputWidth { get; private set; }
         public int OutputHeight { get; private set; }
         public bool UsingDxgi { get; private set; }
+        public ushort LastCursorNormX { get; private set; }
+        public ushort LastCursorNormY { get; private set; }
 
         private IntPtr _device = IntPtr.Zero;
         private IntPtr _context = IntPtr.Zero;
@@ -471,6 +473,13 @@ namespace ZeroDeskHost
 
             _lastCursorX = ci.ptScreenPos.X;
             _lastCursorY = ci.ptScreenPos.Y;
+            if (ScreenWidth > 1 && ScreenHeight > 1)
+            {
+                int cx = Math.Max(0, Math.Min(ScreenWidth - 1, _lastCursorX));
+                int cy = Math.Max(0, Math.Min(ScreenHeight - 1, _lastCursorY));
+                LastCursorNormX = (ushort)((long)cx * 65535L / (ScreenWidth - 1));
+                LastCursorNormY = (ushort)((long)cy * 65535L / (ScreenHeight - 1));
+            }
 
             if (ci.hCursor != _lastCursorHandle)
             {

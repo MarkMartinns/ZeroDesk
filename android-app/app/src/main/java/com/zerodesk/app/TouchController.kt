@@ -24,11 +24,20 @@ class TouchController(
     var mode: Mode = Mode.TRACKPAD
     var screenWidth: Int = 1366
     var screenHeight: Int = 768
+    var trackpadSensitivity: Float = 0.60f
+    var scrollSensitivity: Float = 0.85f
+    var zoomFollowsCursor: Boolean = true
 
     // Zoom & pan state applied directly on videoView
     private var zoomScale = 1.0f
     private var panX = 0f
     private var panY = 0f
+
+    // Tracked remote cursor position (0..1) so zoom always follows the mouse!
+    private var cursorNormX = 0.5f
+    private var cursorNormY = 0.5f
+    private var moveRemX = 0f
+    private var moveRemY = 0f
 
     // Single-finger gesture state
     private var downX = 0f
@@ -67,6 +76,25 @@ class TouchController(
         zoomScale = 1.0f
         panX = 0f
         panY = 0f
+        applyTransform()
+    }
+
+    /** Called when Windows Host reports real cursor coordinates (0..65535). */
+    fun updateRemoteCursor(normX: Int, normY: Int) {
+        cursorNormX = (normX.toFloat() / 65535f).coerceIn(0f, 1f)
+        cursorNormY = (normY.toFloat() / 65535f).coerceIn(0f, 1f)
+        if (zoomFollowsCursor && zoomScale > 1.05f) {
+            centerZoomOnCursor()
+        }
+    }
+
+    private fun centerZoomOnCursor() {
+        val vw = videoView.width.toFloat()
+        val vh = videoView.height.toFloat()
+        if (vw <= 1f || vh <= 1f) return
+        // Target pan that centers (cursorNormX, cursorNormY) in the zoomed SurfaceView
+        panX = (0.5f - cursorNormX) * vw * zoomScale
+        panY = (0.5f - cursorNormY) * vh * zoomScale
         applyTransform()
     }
 
@@ -118,17 +146,21 @@ class TouchController(
                     zoomScale = (zoomScale * ratio).coerceIn(1.0f, 3.5f)
                     if (zoomScale <= 1.02f) {
                         zoomScale = 1.0f; panX = 0f; panY = 0f
+                        applyTransform()
+                    } else if (zoomFollowsCursor) {
+                        centerZoomOnCursor()
+                    } else {
+                        applyTransform()
                     }
-                    applyTransform()
-                } else if (zoomScale > 1.05f && mode == Mode.DIRECT) {
-                    // Pan while zoomed in Direct mode
+                } else if (zoomScale > 1.05f && mode == Mode.DIRECT && !zoomFollowsCursor) {
+                    // Pan while zoomed in Direct mode when auto-follow is off
                     panX += dMidX
                     panY += dMidY
                     applyTransform()
                 } else {
-                    // Smooth 2-finger scroll wheel!
-                    scrollAccumY += dMidY * 2.2f
-                    scrollAccumX -= dMidX * 1.8f
+                    // Smooth 2-finger scroll wheel scaled by user scrollSensitivity!
+                    scrollAccumY += dMidY * 1.9f * scrollSensitivity
+                    scrollAccumX -= dMidX * 1.5f * scrollSensitivity
                     val stepY = scrollAccumY.toInt()
                     val stepX = scrollAccumX.toInt()
                     if (abs(stepY) >= 24 || abs(stepX) >= 24) {
@@ -191,28 +223,47 @@ class TouchController(
                 }
 
                 if (mode == Mode.TRACKPAD) {
-                    // Acceleration curve for effortless precision + fast cross-screen swipes
+                    // Precision-first trackpad curve scaled by user sensitivity (calm default = 0.60x)
                     val speed = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                    val gain = when {
-                        speed < 4f -> 1.15f
-                        speed < 18f -> 1.65f
-                        else -> 2.35f
+                    val curve = when {
+                        speed < 5f -> 0.55f
+                        speed < 20f -> 0.85f
+                        else -> 1.25f
                     }
-                    val rx = (dx * gain).toInt()
-                    val ry = (dy * gain).toInt()
+                    // Reduce speed gently when zoomed in so tiny UI clicks feel effortless
+                    val zoomFactor = 1f / (1f + (zoomScale - 1f) * 0.35f)
+                    moveRemX += dx * curve * trackpadSensitivity * zoomFactor
+                    moveRemY += dy * curve * trackpadSensitivity * zoomFactor
+                    val rx = moveRemX.toInt()
+                    val ry = moveRemY.toInt()
                     if (rx != 0 || ry != 0) {
+                        moveRemX -= rx
+                        moveRemY -= ry
                         sendInput(Protocol.mouseMoveRel(rx, ry), false)
+                        // Instant local cursor estimate for zero-latency zoom follow while waiting for host CTRL_CURSOR_POS
+                        cursorNormX = (cursorNormX + rx.toFloat() / screenWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        cursorNormY = (cursorNormY + ry.toFloat() / screenHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        if (zoomFollowsCursor && zoomScale > 1.05f) {
+                            centerZoomOnCursor()
+                        }
                     }
                 } else if (!longPressFired) {
                     if (moved && !isDirectDragging) {
                         isDirectDragging = true
                         val (nx0, ny0) = viewToNormalizedDesktop(downX, downY)
+                        cursorNormX = nx0 / 65535f
+                        cursorNormY = ny0 / 65535f
                         sendInput(Protocol.mouseMoveAbs(nx0, ny0), false)
                         sendInput(Protocol.mouseButton(0, true), true)
                     }
                     if (isDirectDragging) {
                         val (nx, ny) = viewToNormalizedDesktop(ev.x, ev.y)
+                        cursorNormX = nx / 65535f
+                        cursorNormY = ny / 65535f
                         sendInput(Protocol.mouseMoveAbs(nx, ny), false)
+                        if (zoomFollowsCursor && zoomScale > 1.05f) {
+                            centerZoomOnCursor()
+                        }
                     }
                 }
 
