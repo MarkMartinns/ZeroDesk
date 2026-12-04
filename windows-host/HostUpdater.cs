@@ -130,6 +130,7 @@ namespace ZeroDeskHost
                 "  ping 127.0.0.1 -n 2 >NUL\r\n" +
                 "  move /Y \"" + newPath + "\" \"" + exePath + "\" >NUL 2>&1\r\n" +
                 ")\r\n" +
+                "ie4uinit.exe -show >NUL 2>&1\r\n" +
                 "start \"\" \"" + exePath + "\" --minimized\r\n" +
                 "del \"%~f0\" >NUL 2>&1\r\n";
 
