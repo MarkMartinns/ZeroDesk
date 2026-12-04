@@ -113,12 +113,13 @@ class TouchController(
     }
 
     /**
-     * Unified viewport transform:
-     *  1. When zoomed & zoomFollowsCursor is ON -> mouse arrow stays ALWAYS locked in the exact
-     *     center of the visible viewport (even near screen corners, and above the keyboard if open!).
-     *  2. When soft keyboard (IME) is open -> automatically shifts the video screen upward/centered
-     *     so the keyboard NEVER covers the mouse arrow (both at 1x zoom and while zoomed!).
-     *  3. When 1x zoom & keyboard closed -> video stays centered in the middle of the screen!
+     * Viewport-clamped zoom & keyboard-aware transform:
+     *  - Keeps the remote desktop centered cleanly inside the viewport whenever its scaled axis
+     *    fits inside the visible area (Portrait & Landscape, 1x or moderate zoom).
+     *  - Whenever a scaled axis exceeds the visible viewport, locks the mouse arrow to the exact
+     *    middle of the screen and clamps ONLY when the desktop border hits the screen edge (or
+     *    above the open keyboard), so there is zero wasted empty margin and the arrow only leaves
+     *    the center when reaching screen corners/edges!
      */
     fun updateTransformForCursor() {
         val vw = videoView.width.toFloat()
@@ -127,60 +128,55 @@ class TouchController(
 
         val pw = if (viewportWidth > 1f) viewportWidth else vw
         val ph = if (viewportHeight > 1f) viewportHeight else vh
-
         val vcx = videoView.left + vw * 0.5f
         val vcy = videoView.top + vh * 0.5f
 
         val keyboardOpen = imeBottomPx > 1f
+        val visLeft = 0f
+        val visRight = pw
         val visTop = if (keyboardOpen) topInsetPx.coerceIn(0f, ph * 0.45f) else 0f
-        val visBottom = if (keyboardOpen) (ph - imeBottomPx).coerceAtLeast(visTop + 40f) else ph
-        val targetX = pw * 0.5f
+        val visBottom = if (keyboardOpen) (ph - imeBottomPx).coerceAtLeast(visTop + 60f) else ph
+        val visW = (visRight - visLeft).coerceAtLeast(1f)
+        val visH = (visBottom - visTop).coerceAtLeast(1f)
+        val targetX = (visLeft + visRight) * 0.5f
         val targetY = (visTop + visBottom) * 0.5f
 
-        if (zoomScale > 1.02f) {
-            if (zoomFollowsCursor) {
-                // Lock the mouse arrow dead-center inside the visible viewport!
-                panX = targetX - vcx - (cursorNormX - 0.5f) * vw * zoomScale
-                panY = targetY - vcy - (cursorNormY - 0.5f) * vh * zoomScale
-            } else if (keyboardOpen) {
-                // Even if user disabled zoom-follow, never let keyboard cover the mouse arrow!
-                val screenCursorY = vcy + (cursorNormY - 0.5f) * vh * zoomScale + panY
-                val safeBottom = visBottom - 36f
-                val safeTop = visTop + 24f
-                if (screenCursorY > safeBottom) {
-                    panY -= (screenCursorY - safeBottom)
-                } else if (screenCursorY < safeTop) {
-                    panY += (safeTop - screenCursorY)
-                }
-            }
-            applyTransform(allowOverPan = zoomFollowsCursor || keyboardOpen)
-        } else {
+        if (zoomScale <= 1.02f) {
             zoomScale = 1.0f
-            panX = 0f
-            if (!keyboardOpen) {
-                panY = 0f
-            } else {
-                val availH = (visBottom - visTop).coerceAtLeast(60f)
-                if (vh <= availH - 12f) {
-                    // Whole remote screen fits cleanly above the keyboard (Portrait mode):
-                    // Center the entire remote screen between the HUD and the keyboard!
-                    panY = targetY - vcy
-                } else {
-                    // Remote screen taller than visible space above keyboard (Landscape mode):
-                    // Shift vertically so the mouse cursor stays clearly visible above the keyboard!
-                    val rawCursorY = vcy + (cursorNormY - 0.5f) * vh
-                    val desiredPanY = targetY - rawCursorY
-                    val minPanY = (visBottom - 36f) - (videoView.top + vh)
-                    val maxPanY = (visTop + 24f) - videoView.top
-                    panY = if (minPanY <= maxPanY) {
-                        desiredPanY.coerceIn(minPanY, maxPanY)
-                    } else {
-                        desiredPanY
-                    }
-                }
-            }
-            applyTransform(allowOverPan = keyboardOpen)
         }
+
+        val scaledW = vw * zoomScale
+        val scaledH = vh * zoomScale
+
+        // Horizontal axis: center if it fits, else lock cursor at middle & clamp cleanly at screen edges
+        if (scaledW <= visW) {
+            panX = targetX - vcx
+        } else {
+            val minPanX = visRight - vcx - scaledW * 0.5f
+            val maxPanX = visLeft - vcx + scaledW * 0.5f
+            if (zoomFollowsCursor || zoomScale <= 1.02f) {
+                val desiredPanX = targetX - vcx - (cursorNormX - 0.5f) * scaledW
+                panX = desiredPanX.coerceIn(minPanX, maxPanX)
+            } else {
+                panX = panX.coerceIn(minPanX, maxPanX)
+            }
+        }
+
+        // Vertical axis: center if it fits (above keyboard when open), else lock cursor at middle & clamp at edges
+        if (scaledH <= visH) {
+            panY = targetY - vcy
+        } else {
+            val minPanY = visBottom - vcy - scaledH * 0.5f
+            val maxPanY = visTop - vcy + scaledH * 0.5f
+            if (zoomFollowsCursor || keyboardOpen) {
+                val desiredPanY = targetY - vcy - (cursorNormY - 0.5f) * scaledH
+                panY = desiredPanY.coerceIn(minPanY, maxPanY)
+            } else {
+                panY = panY.coerceIn(minPanY, maxPanY)
+            }
+        }
+
+        applyTransform()
     }
 
     fun onTouch(v: View, ev: MotionEvent): Boolean {
@@ -244,7 +240,7 @@ class TouchController(
                 if (twoFingerGestureKind == 1) {
                     if (lastPinchDist > 20f && abs(dDist) > 0.25f) {
                         val ratio = (dist / lastPinchDist).coerceIn(0.8f, 1.25f)
-                        zoomScale = (zoomScale * ratio).coerceIn(1.0f, 4.0f)
+                        zoomScale = (zoomScale * ratio).coerceIn(1.0f, 5.0f)
                         if (zoomScale <= 1.02f) {
                             zoomScale = 1.0f
                             panX = 0f
@@ -257,7 +253,7 @@ class TouchController(
                         // Manual pan while zoomed in Direct mode when auto-follow is OFF
                         panX += dMidX
                         panY += dMidY
-                        applyTransform(allowOverPan = imeBottomPx > 1f)
+                        applyTransform()
                     } else {
                         // Smooth 2-finger scroll wheel scaled by user scrollSensitivity
                         scrollAccumY += dMidY * 1.9f * scrollSensitivity
@@ -412,18 +408,36 @@ class TouchController(
         return true
     }
 
-    private fun applyTransform(allowOverPan: Boolean) {
+    private fun applyTransform() {
         val vw = videoView.width.toFloat()
         val vh = videoView.height.toFloat()
         if (vw <= 1f || vh <= 1f) return
 
         val pw = if (viewportWidth > 1f) viewportWidth else vw
         val ph = if (viewportHeight > 1f) viewportHeight else vh
+        val vcx = videoView.left + vw * 0.5f
+        val vcy = videoView.top + vh * 0.5f
 
-        val maxPanX = if (allowOverPan) vw * zoomScale * 0.5f + pw * 0.5f else vw * (zoomScale - 1f) * 0.5f
-        val maxPanY = if (allowOverPan) vh * zoomScale * 0.5f + ph * 0.5f else vh * (zoomScale - 1f) * 0.5f
-        panX = panX.coerceIn(-maxPanX, maxPanX)
-        panY = panY.coerceIn(-maxPanY, maxPanY)
+        val keyboardOpen = imeBottomPx > 1f
+        val visTop = if (keyboardOpen) topInsetPx.coerceIn(0f, ph * 0.45f) else 0f
+        val visBottom = if (keyboardOpen) (ph - imeBottomPx).coerceAtLeast(visTop + 60f) else ph
+        val visH = (visBottom - visTop).coerceAtLeast(1f)
+        val targetX = pw * 0.5f
+        val targetY = (visTop + visBottom) * 0.5f
+
+        val scaledW = vw * zoomScale
+        val scaledH = vh * zoomScale
+
+        panX = if (scaledW <= pw) {
+            targetX - vcx
+        } else {
+            panX.coerceIn(pw - vcx - scaledW * 0.5f, -vcx + scaledW * 0.5f)
+        }
+        panY = if (scaledH <= visH) {
+            targetY - vcy
+        } else {
+            panY.coerceIn(visBottom - vcy - scaledH * 0.5f, visTop - vcy + scaledH * 0.5f)
+        }
 
         videoView.pivotX = vw * 0.5f
         videoView.pivotY = vh * 0.5f
