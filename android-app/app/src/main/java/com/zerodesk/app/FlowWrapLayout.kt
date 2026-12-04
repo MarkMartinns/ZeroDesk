@@ -16,8 +16,8 @@ class FlowWrapLayout @JvmOverloads constructor(
     defStyleAttr: Int = 0
 ) : ViewGroup(context, attrs, defStyleAttr) {
 
-    private val hGapPx: Int = (5f * resources.displayMetrics.density).toInt()
-    private val vGapPx: Int = (5f * resources.displayMetrics.density).toInt()
+    private val hGapPx: Int = (6f * resources.displayMetrics.density).toInt()
+    private val vGapPx: Int = (6f * resources.displayMetrics.density).toInt()
 
     private class LineInfo(val views: MutableList<View> = mutableListOf(), var width: Int = 0, var height: Int = 0)
 

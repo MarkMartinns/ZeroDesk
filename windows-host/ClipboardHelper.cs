@@ -60,7 +60,9 @@ namespace ZeroDeskHost
             text = null;
             try
             {
+                // Never touch clipboard if it holds a screenshot image (CF_BITMAP=2 / CF_DIB=8) or no text
                 if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return false;
+                if (IsClipboardFormatAvailable(2) || IsClipboardFormatAvailable(8)) return false;
                 bool opened = false;
                 for (int i = 0; i < 4; i++)
                 {

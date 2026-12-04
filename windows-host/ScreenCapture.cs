@@ -19,6 +19,8 @@ namespace ZeroDeskHost
         private IntPtr _context = IntPtr.Zero;
         private IntPtr _duplication = IntPtr.Zero;
         private IntPtr _stagingTex = IntPtr.Zero;
+        private uint _stagingFormat;
+        private int _dxgiWarmupFrames;
         private bool _disposed;
 
         // Cached GDI fallback buffers
@@ -256,6 +258,7 @@ namespace ZeroDeskHost
                     if (hr < 0 || _duplication == IntPtr.Zero) return false;
 
                     UsingDxgi = true;
+                    _dxgiWarmupFrames = 2;
                     return true;
                 }
                 finally
@@ -351,6 +354,14 @@ namespace ZeroDeskHost
             IntPtr desktopTex = IntPtr.Zero;
             try
             {
+                // CRITICAL DXGI rule: When LastPresentTime == 0 and AccumulatedFrames == 0, only mouse metadata changed
+                // (common on UWP/DirectComposition apps like Windows Settings!). desktopRes is UNINITIALIZED/BLACK —
+                // never copy it over our valid desktop buffer!
+                if (frameInfo.LastPresentTime == 0 && frameInfo.AccumulatedFrames == 0)
+                {
+                    return 0;
+                }
+
                 Guid tid = IID_ID3D11Texture2D;
                 hr = GetVTable<QueryInterfaceDel>(desktopRes, 0)(desktopRes, ref tid, out desktopTex);
                 if (hr < 0) return -1;
@@ -358,7 +369,7 @@ namespace ZeroDeskHost
                 D3D11_TEXTURE2D_DESC desc;
                 GetVTable<GetDescTex2DDel>(desktopTex, 10)(desktopTex, out desc);
 
-                if (desc.Width != ScreenWidth || desc.Height != ScreenHeight)
+                if (desc.Width != ScreenWidth || desc.Height != ScreenHeight || desc.Format != _stagingFormat)
                 {
                     ScreenWidth = (int)desc.Width;
                     ScreenHeight = (int)desc.Height;
@@ -385,6 +396,7 @@ namespace ZeroDeskHost
                     };
                     hr = GetVTable<CreateTexture2DDel>(_device, 5)(_device, ref stDesc, IntPtr.Zero, out _stagingTex);
                     if (hr < 0) return -1;
+                    _stagingFormat = desc.Format;
                 }
 
                 GetVTable<CopyResourceDel>(_context, 47)(_context, _stagingTex, desktopTex);
@@ -395,11 +407,34 @@ namespace ZeroDeskHost
 
                 try
                 {
+                    // Guard against blank/uninitialized black frame right after DXGI init or UWP surface switch
+                    byte* srcBase = (byte*)mapped.pData;
+                    int srcPitch = (int)mapped.RowPitch;
+                    if (_dxgiWarmupFrames > 0)
+                    {
+                        bool anyNonBlack = false;
+                        int stepY = Math.Max(1, ScreenHeight / 8);
+                        int stepX = Math.Max(1, ScreenWidth / 8);
+                        for (int sy = stepY / 2; sy < ScreenHeight && !anyNonBlack; sy += stepY)
+                        {
+                            byte* row = srcBase + (long)sy * srcPitch;
+                            for (int sx = stepX / 2; sx < ScreenWidth; sx += stepX)
+                            {
+                                byte* p = row + (sx << 2);
+                                if (p[0] > 4 || p[1] > 4 || p[2] > 4) { anyNonBlack = true; break; }
+                            }
+                        }
+                        if (!anyNonBlack)
+                        {
+                            _dxgiWarmupFrames--;
+                            return 0;
+                        }
+                        _dxgiWarmupFrames = 0;
+                    }
+
                     int rowBytes = ScreenWidth * 4;
                     fixed (byte* dstBase = _bgraBuffer)
                     {
-                        byte* srcBase = (byte*)mapped.pData;
-                        int srcPitch = (int)mapped.RowPitch;
                         if (srcPitch == rowBytes)
                         {
                             Buffer.MemoryCopy(srcBase, dstBase, _bgraBuffer.Length, (long)rowBytes * ScreenHeight);
@@ -438,7 +473,7 @@ namespace ZeroDeskHost
                     _gdiBitmap = new Bitmap(ScreenWidth, ScreenHeight, PixelFormat.Format32bppArgb);
                     _gdiGraphics = Graphics.FromImage(_gdiBitmap);
                 }
-                _gdiGraphics.CopyFromScreen(0, 0, 0, 0, new Size(ScreenWidth, ScreenHeight), CopyPixelOperation.SourceCopy);
+                _gdiGraphics.CopyFromScreen(0, 0, 0, 0, new Size(ScreenWidth, ScreenHeight), CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
 
                 var data = _gdiBitmap.LockBits(new Rectangle(0, 0, ScreenWidth, ScreenHeight), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                 try

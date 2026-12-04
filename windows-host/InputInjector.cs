@@ -236,16 +236,34 @@ namespace ZeroDeskHost
 
         public static void MouseMoveRel(short dx, short dy)
         {
-            var inp = new INPUT[1];
-            inp[0].type = INPUT_MOUSE;
-            inp[0].u.mi.dx = dx;
-            inp[0].u.mi.dy = dy;
-            inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE;
-            if (SafeSendInput(1, inp) == 0)
+            // Pixel-exact 1:1 linear movement (bypasses Windows EPP mouse acceleration leaps so remote trackpad + zoom feel silky smooth!)
+            POINT pt;
+            if (GetCursorPos(out pt))
             {
-                POINT pt;
-                if (GetCursorPos(out pt)) SetCursorPos(pt.X + dx, pt.Y + dy);
+                int sw = Math.Max(2, GetSystemMetrics(0));
+                int sh = Math.Max(2, GetSystemMetrics(1));
+                int tx = Math.Max(0, Math.Min(sw - 1, pt.X + dx));
+                int ty = Math.Max(0, Math.Min(sh - 1, pt.Y + dy));
+                ushort nx = (ushort)((long)tx * 65535L / (sw - 1));
+                ushort ny = (ushort)((long)ty * 65535L / (sh - 1));
+                var inp = new INPUT[1];
+                inp[0].type = INPUT_MOUSE;
+                inp[0].u.mi.dx = nx;
+                inp[0].u.mi.dy = ny;
+                inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE;
+                if (SafeSendInput(1, inp) == 0)
+                {
+                    SetCursorPos(tx, ty);
+                }
+                return;
             }
+
+            var rel = new INPUT[1];
+            rel[0].type = INPUT_MOUSE;
+            rel[0].u.mi.dx = dx;
+            rel[0].u.mi.dy = dy;
+            rel[0].u.mi.dwFlags = MOUSEEVENTF_MOVE;
+            SafeSendInput(1, rel);
         }
 
         public static void MouseButton(byte btn, bool down)
@@ -286,6 +304,7 @@ namespace ZeroDeskHost
         {
             return vk == 0x21 || vk == 0x22 || vk == 0x23 || vk == 0x24 || // PgUp, PgDn, End, Home
                    vk == 0x25 || vk == 0x26 || vk == 0x27 || vk == 0x28 || // Arrows
+                   vk == 0x2C ||                                           // PrintScreen
                    vk == 0x2D || vk == 0x2E ||                             // Ins, Del
                    vk == 0x5B || vk == 0x5C ||                             // LWin, RWin
                    vk == 0xA3 || vk == 0xA5;                               // RCtrl, RAlt

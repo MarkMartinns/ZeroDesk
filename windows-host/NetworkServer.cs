@@ -82,6 +82,7 @@ namespace ZeroDeskHost
         private ClientSession _activeSession;
         private volatile bool _forceKeyframe;
         private volatile bool _inputTriggeredFrame;
+        private volatile int _lastInputCursorTick;
         private volatile bool _audioEnabledByClient = true;
         private volatile int _qualityPreset = 0; // 0=Ultra, 1=Balanced, 2=Mobile
         private volatile bool _encoderReconfigNeeded;
@@ -564,6 +565,7 @@ namespace ZeroDeskHost
                     // Immediately echo real Windows cursor position so Android zoom locks dead-center on the arrow with ~2ms latency!
                     if (payload.Length >= 1 && (payload[0] == Protocol.INPUT_MOUSE_MOVE_REL || payload[0] == Protocol.INPUT_MOUSE_MOVE_ABS))
                     {
+                        _lastInputCursorTick = Environment.TickCount;
                         ushort cnx, cny;
                         if (InputInjector.TryGetNormalizedCursor(out cnx, out cny))
                         {
@@ -817,8 +819,10 @@ namespace ZeroDeskHost
 
                     if (needKey) _forceKeyframe = false;
 
-                    // Send lightweight cursor position updates (5 bytes) so Android zoom tracks the mouse smoothly!
-                    if (capture.LastCursorNormX != prevCurNx || capture.LastCursorNormY != prevCurNy)
+                    // Send cursor updates from capture loop ONLY when physical mouse moves locally (not during remote trackpad input),
+                    // preventing 16ms-stale DXGI frame cursor echoes from fighting real-time input echoes and shaking the zoomed view!
+                    bool remoteMouseQuiet = unchecked(Environment.TickCount - _lastInputCursorTick) > 180;
+                    if (remoteMouseQuiet && (capture.LastCursorNormX != prevCurNx || capture.LastCursorNormY != prevCurNy))
                     {
                         prevCurNx = capture.LastCursorNormX;
                         prevCurNy = capture.LastCursorNormY;

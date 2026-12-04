@@ -24,6 +24,7 @@ import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
@@ -109,6 +110,8 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Explicitly allow system screenshots (never set FLAG_SECURE)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_remote)
         enterImmersiveMode()
@@ -249,6 +252,9 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
         if (safeIme != currentImeBottomPx) {
             currentImeBottomPx = safeIme
             shortcutsBar.translationY = -currentImeBottomPx.toFloat()
+            if (safeIme == 0) {
+                hiddenInput.clearFocus()
+            }
             syncTouchViewport()
         }
     }
@@ -297,16 +303,16 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
         btnMode.setOnClickListener {
             if (touchController.mode == TouchController.Mode.TRACKPAD) {
                 touchController.mode = TouchController.Mode.DIRECT
-                btnMode.text = "Toque"
+                btnMode.text = "👆 Toque"
                 btnMode.isSelected = true
                 btnMode.setTextColor(Color.parseColor("#071318"))
                 Toast.makeText(this, "Modo Toque Direto ativado", Toast.LENGTH_SHORT).show()
             } else {
                 touchController.mode = TouchController.Mode.TRACKPAD
-                btnMode.text = "Trackpad"
+                btnMode.text = "🖱️ Mouse"
                 btnMode.isSelected = false
                 btnMode.setTextColor(Color.parseColor("#F1F5F9"))
-                Toast.makeText(this, "Modo Trackpad ativado", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Modo Mouse / Trackpad ativado", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -336,16 +342,16 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             audioEnabled = !audioEnabled
             audioPlayer?.muted = !audioEnabled
             client?.sendAudioToggle(audioEnabled)
-            btnAudio.text = if (audioEnabled) "Som ON" else "Mudo"
+            btnAudio.text = if (audioEnabled) "🔊 Som" else "🔇 Mudo"
         }
 
         btnQuality.setOnClickListener {
             qualityPreset = (qualityPreset + 1) % 3
             client?.sendQualityPreset(qualityPreset)
             btnQuality.text = when (qualityPreset) {
-                0 -> "60 FPS"
-                1 -> "720p"
-                else -> "4G 30"
+                0 -> "⚡ 60fps"
+                1 -> "📺 720p"
+                else -> "📶 4G"
             }
         }
 
@@ -405,7 +411,7 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
                 text = label
                 setTextColor(Color.parseColor("#F1F5F9"))
                 textSize = 12f
-                setBackgroundResource(R.drawable.bg_key_btn)
+                setBackgroundResource(R.drawable.bg_hud_chip)
                 val padH = (11 * density).toInt()
                 val padV = (7 * density).toInt()
                 setPadding(padH, padV, padH, padV)
@@ -454,6 +460,7 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
         addBtn("Win", true, 0x5B) { toggleMod(0x5B) }
 
         // Instant combos & common keys
+        addBtn("📸 Print") { tapVk(0x2C, true) }
         addBtn("Esc") { tapVk(0x1B) }
         addBtn("Tab") { tapVk(0x09) }
         addBtn("Alt+Tab") { client?.sendInput(Protocol.keyCombo(0x12, 0x09), true) }
@@ -671,7 +678,7 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             encHeight = encH
             audioEnabled = audioOn
             audioPlayer?.muted = !audioOn
-            btnAudio.text = if (audioOn) "Som ON" else "Mudo"
+            btnAudio.text = if (audioOn) "🔊 Som" else "🔇 Mudo"
             connectingOverlay.visibility = View.GONE
             adjustSurfaceAspect(encW, encH)
             if (surfaceReady) {
@@ -681,9 +688,9 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
             if (qualityPreset != 0) {
                 client?.sendQualityPreset(qualityPreset)
                 btnQuality.text = when (qualityPreset) {
-                    1 -> "720p"
-                    2 -> "4G 30"
-                    else -> "60 FPS"
+                    1 -> "📺 720p"
+                    2 -> "📶 4G"
+                    else -> "⚡ 60fps"
                 }
             }
             updateTelemetryLabel()
@@ -756,6 +763,7 @@ class RemoteActivity : AppCompatActivity(), TextureView.SurfaceTextureListener, 
 
     override fun onDestroy() {
         isConnectedToHost = false
+        touchController.release()
         try { clipboardManager.removePrimaryClipChangedListener(clipboardListener) } catch (_: Exception) {}
         uiHandler.removeCallbacks(fpsTicker)
         globalLayoutListener?.let { rootRemote.viewTreeObserver.removeOnGlobalLayoutListener(it) }

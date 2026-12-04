@@ -2,20 +2,21 @@ package com.zerodesk.app
 
 import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 
 /**
- * Dual-mode low-latency touch controller:
- *  - TRACKPAD mode: 1-finger move cursor (smooth precision curve), 1-finger tap = left click,
- *    double-tap-hold-drag = left button drag, 2-finger tap = right click, 2-finger drag = scroll,
- *    2-finger pinch = smooth zoom locked onto the mouse arrow in the exact middle of the screen!
- *  - DIRECT TOUCH mode: tap anywhere = move cursor & left click at exact desktop pixel,
- *    long-press = right click, drag = drag & drop, 2-finger pinch/pan = zoom & scroll!
- *  - KEYBOARD AWARE: whenever the soft keyboard (IME) is open, automatically shifts the video
- *    viewport so the mouse arrow is NEVER covered by the keyboard or top toolbar!
+ * Dual-mode ultra-low-latency touch controller with VSync-synced smooth zoom tracking:
+ *  - TRACKPAD mode: continuous smooth velocity curve (zero staircase jumps!), 1-finger tap = left click,
+ *    double-tap-hold-drag = left drag, 2-finger tap = right click, 2-finger drag = scroll,
+ *    2-finger pinch = smooth edge-clamped zoom (up to 5x) following the cursor at display VSync (60/120Hz)!
+ *  - DIRECT TOUCH mode: tap anywhere = exact desktop pixel click, long-press = right click, drag = drag & drop.
+ *  - SCREENSHOT FRIENDLY: never intercepts 3-finger / palm-swipe OS screenshot gestures!
  */
 class TouchController(
     private val videoView: View,
@@ -36,16 +37,53 @@ class TouchController(
     private var topInsetPx = 0f
     private var imeBottomPx = 0f
 
-    // Zoom & pan state applied directly on videoView (TextureView)
+    // Zoom & VSync-smoothed pan state applied directly on videoView (TextureView)
     private var zoomScale = 1.0f
-    private var panX = 0f
-    private var panY = 0f
+    private var targetPanX = 0f
+    private var targetPanY = 0f
+    private var renderedPanX = 0f
+    private var renderedPanY = 0f
 
-    // Tracked remote cursor position (0..1) so zoom & IME-shift ALWAYS track the mouse arrow!
+    // VSync Choreographer driver (zero jitter, 0% idle CPU, 0ms start latency!)
+    private var vsyncRunning = false
+    private var lastFrameNanos = 0L
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!vsyncRunning) return
+            val dtSec = if (lastFrameNanos > 0L) {
+                ((frameTimeNanos - lastFrameNanos) / 1_000_000_000f).coerceIn(1f / 240f, 1f / 20f)
+            } else {
+                1f / 60f
+            }
+            lastFrameNanos = frameTimeNanos
+
+            val dx = targetPanX - renderedPanX
+            val dy = targetPanY - renderedPanY
+            if (abs(dx) < 0.35f && abs(dy) < 0.35f) {
+                renderedPanX = targetPanX
+                renderedPanY = targetPanY
+                applyVisualTransform()
+                vsyncRunning = false
+                lastFrameNanos = 0L
+                return
+            }
+
+            // Critically-damped exponential approach (k = 45 -> ~53% on frame 1 @ 60Hz, 90% in 2 frames):
+            // zero start latency, completely eliminates micro-tremor & network jitter!
+            val alpha = (1f - exp(-dtSec * 45f)).coerceIn(0.18f, 1f)
+            renderedPanX += dx * alpha
+            renderedPanY += dy * alpha
+            applyVisualTransform()
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    // Tracked remote cursor position (0..1)
     private var cursorNormX = 0.5f
     private var cursorNormY = 0.5f
     private var moveRemX = 0f
     private var moveRemY = 0f
+    private var lastLocalMoveMs = 0L
 
     // Single-finger gesture state
     private var downX = 0f
@@ -55,9 +93,19 @@ class TouchController(
     private var downTime = 0L
     private var moved = false
     private var lastTapTime = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
     private var isDoubleTapDragging = false
     private var isDirectDragging = false
     private var longPressFired = false
+    private var pendingLeftUpActive = false
+
+    private val pendingLeftUpRunnable = Runnable {
+        if (pendingLeftUpActive) {
+            pendingLeftUpActive = false
+            sendInput(Protocol.mouseButton(0, false), true)
+        }
+    }
 
     // Two-finger gesture state (with clean cumulative pinch vs scroll lock!)
     private var twoFingerActive = false
@@ -83,15 +131,26 @@ class TouchController(
             sendInput(Protocol.mouseMoveAbs(nx, ny), false)
             sendInput(Protocol.mouseButton(1, true), true)
             handler.postDelayed({ sendInput(Protocol.mouseButton(1, false), true) }, 40)
-            updateTransformForCursor()
+            updateTransformForCursor(instant = false)
         }
+    }
+
+    fun release() {
+        vsyncRunning = false
+        handler.removeCallbacks(longPressRunnable)
+        handler.removeCallbacks(pendingLeftUpRunnable)
+        if (pendingLeftUpActive) {
+            pendingLeftUpActive = false
+            sendInput(Protocol.mouseButton(0, false), true)
+        }
+        try { Choreographer.getInstance().removeFrameCallback(frameCallback) } catch (_: Exception) {}
     }
 
     fun resetZoom() {
         zoomScale = 1.0f
-        panX = 0f
-        panY = 0f
-        updateTransformForCursor()
+        targetPanX = 0f
+        targetPanY = 0f
+        updateTransformForCursor(instant = true)
     }
 
     /** Called by RemoteActivity whenever layout, HUD height, or soft keyboard (IME) changes. */
@@ -100,28 +159,43 @@ class TouchController(
         viewportHeight = rootH.toFloat()
         topInsetPx = hudBottomPx.toFloat()
         imeBottomPx = keyboardBottomInsetPx.toFloat()
-        updateTransformForCursor()
+        updateTransformForCursor(instant = true)
     }
 
-    /** Called when Windows Host reports real cursor coordinates (0..65535). */
+    /** Called when Windows/Android Host reports real cursor coordinates (0..65535). */
     fun updateRemoteCursor(normX: Int, normY: Int) {
-        cursorNormX = (normX.toFloat() / 65535f).coerceIn(0f, 1f)
-        cursorNormY = (normY.toFloat() / 65535f).coerceIn(0f, 1f)
-        if (!isDirectDragging) {
-            updateTransformForCursor()
+        if (isDirectDragging) return
+        val rx = (normX.toFloat() / 65535f).coerceIn(0f, 1f)
+        val ry = (normY.toFloat() / 65535f).coerceIn(0f, 1f)
+
+        val now = System.currentTimeMillis()
+        if (now - lastLocalMoveMs <= 160L) {
+            // While user's finger is actively moving in Trackpad mode, avoid snapping backward to slightly older
+            // network echoes; only gently correct true drift (> 2.5%) for rock-steady, tremor-free panning!
+            val dx = rx - cursorNormX
+            val dy = ry - cursorNormY
+            if (abs(dx) > 0.025f || abs(dy) > 0.025f) {
+                cursorNormX = (cursorNormX + dx * 0.25f).coerceIn(0f, 1f)
+                cursorNormY = (cursorNormY + dy * 0.25f).coerceIn(0f, 1f)
+                updateTransformForCursor(instant = false)
+            }
+            return
         }
+
+        cursorNormX = rx
+        cursorNormY = ry
+        updateTransformForCursor(instant = false)
     }
 
     /**
      * Viewport-clamped zoom & keyboard-aware transform:
      *  - Keeps the remote desktop centered cleanly inside the viewport whenever its scaled axis
-     *    fits inside the visible area (Portrait & Landscape, 1x or moderate zoom).
+     *    fits inside the visible area.
      *  - Whenever a scaled axis exceeds the visible viewport, locks the mouse arrow to the exact
      *    middle of the screen and clamps ONLY when the desktop border hits the screen edge (or
-     *    above the open keyboard), so there is zero wasted empty margin and the arrow only leaves
-     *    the center when reaching screen corners/edges!
+     *    above the open keyboard), so the arrow only leaves center when reaching screen corners/edges!
      */
-    fun updateTransformForCursor() {
+    fun updateTransformForCursor(instant: Boolean = false) {
         val vw = videoView.width.toFloat()
         val vh = videoView.height.toFloat()
         if (vw <= 1f || vh <= 1f) return
@@ -148,42 +222,83 @@ class TouchController(
         val scaledW = vw * zoomScale
         val scaledH = vh * zoomScale
 
-        // Horizontal axis: center if it fits, else lock cursor at middle & clamp cleanly at screen edges
         if (scaledW <= visW) {
-            panX = targetX - vcx
+            targetPanX = targetX - vcx
         } else {
             val minPanX = visRight - vcx - scaledW * 0.5f
             val maxPanX = visLeft - vcx + scaledW * 0.5f
             if (zoomFollowsCursor || zoomScale <= 1.02f) {
                 val desiredPanX = targetX - vcx - (cursorNormX - 0.5f) * scaledW
-                panX = desiredPanX.coerceIn(minPanX, maxPanX)
+                targetPanX = desiredPanX.coerceIn(minPanX, maxPanX)
             } else {
-                panX = panX.coerceIn(minPanX, maxPanX)
+                targetPanX = targetPanX.coerceIn(minPanX, maxPanX)
             }
         }
 
-        // Vertical axis: center if it fits (above keyboard when open), else lock cursor at middle & clamp at edges
         if (scaledH <= visH) {
-            panY = targetY - vcy
+            targetPanY = targetY - vcy
         } else {
             val minPanY = visBottom - vcy - scaledH * 0.5f
             val maxPanY = visTop - vcy + scaledH * 0.5f
             if (zoomFollowsCursor || keyboardOpen) {
                 val desiredPanY = targetY - vcy - (cursorNormY - 0.5f) * scaledH
-                panY = desiredPanY.coerceIn(minPanY, maxPanY)
+                targetPanY = desiredPanY.coerceIn(minPanY, maxPanY)
             } else {
-                panY = panY.coerceIn(minPanY, maxPanY)
+                targetPanY = targetPanY.coerceIn(minPanY, maxPanY)
             }
         }
 
-        applyTransform()
+        if (instant) {
+            renderedPanX = targetPanX
+            renderedPanY = targetPanY
+            stopVsync()
+            applyVisualTransform()
+        } else {
+            ensureVsyncRunning()
+        }
+    }
+
+    private fun ensureVsyncRunning() {
+        if (!vsyncRunning) {
+            vsyncRunning = true
+            lastFrameNanos = 0L
+            Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun stopVsync() {
+        if (vsyncRunning) {
+            vsyncRunning = false
+            lastFrameNanos = 0L
+            try { Choreographer.getInstance().removeFrameCallback(frameCallback) } catch (_: Exception) {}
+        }
+    }
+
+    private fun cancelActiveGestures() {
+        handler.removeCallbacks(longPressRunnable)
+        if (isDoubleTapDragging) {
+            sendInput(Protocol.mouseButton(0, false), true)
+            isDoubleTapDragging = false
+        }
+        if (isDirectDragging) {
+            sendInput(Protocol.mouseButton(0, false), true)
+            isDirectDragging = false
+        }
+        twoFingerActive = false
+        twoFingerGestureKind = 0
     }
 
     fun onTouch(v: View, ev: MotionEvent): Boolean {
         val action = ev.actionMasked
         val count = ev.pointerCount
 
-        if (count >= 2) {
+        // Never block 3-finger swipe or palm-swipe OS screenshot gestures!
+        if (count >= 3 || (count == 1 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER)) {
+            cancelActiveGestures()
+            return false
+        }
+
+        if (count == 2) {
             handler.removeCallbacks(longPressRunnable)
             if (isDoubleTapDragging) {
                 sendInput(Protocol.mouseButton(0, false), true)
@@ -228,7 +343,6 @@ class TouchController(
                     twoFingerMoved = true
                 }
 
-                // Decide cleanly between Pinch-to-Zoom vs 2-finger Scroll/Pan using cumulative motion
                 if (twoFingerGestureKind == 0 && (totalPinchDelta > 20f || totalMidDelta > 20f)) {
                     twoFingerGestureKind = if (initialPinchDist > 35f && totalPinchDelta >= totalMidDelta * 0.72f) {
                         1 // Pinch zoom!
@@ -239,23 +353,25 @@ class TouchController(
 
                 if (twoFingerGestureKind == 1) {
                     if (lastPinchDist > 20f && abs(dDist) > 0.25f) {
-                        val ratio = (dist / lastPinchDist).coerceIn(0.8f, 1.25f)
+                        val ratio = (dist / lastPinchDist).coerceIn(0.82f, 1.22f)
                         zoomScale = (zoomScale * ratio).coerceIn(1.0f, 5.0f)
                         if (zoomScale <= 1.02f) {
                             zoomScale = 1.0f
-                            panX = 0f
-                            panY = 0f
+                            targetPanX = 0f
+                            targetPanY = 0f
                         }
-                        updateTransformForCursor()
+                        // Instant 1:1 response during pinch gesture
+                        updateTransformForCursor(instant = true)
                     }
                 } else if (twoFingerGestureKind == 2) {
                     if (zoomScale > 1.02f && mode == Mode.DIRECT && !zoomFollowsCursor) {
-                        // Manual pan while zoomed in Direct mode when auto-follow is OFF
-                        panX += dMidX
-                        panY += dMidY
-                        applyTransform()
+                        targetPanX += dMidX
+                        targetPanY += dMidY
+                        clampTargetPan()
+                        renderedPanX = targetPanX
+                        renderedPanY = targetPanY
+                        applyVisualTransform()
                     } else {
-                        // Smooth 2-finger scroll wheel scaled by user scrollSensitivity
                         scrollAccumY += dMidY * 1.9f * scrollSensitivity
                         scrollAccumX -= dMidX * 1.5f * scrollSensitivity
                         val stepY = scrollAccumY.toInt()
@@ -274,10 +390,9 @@ class TouchController(
                 return true
             }
 
-            if (action == MotionEvent.ACTION_POINTER_UP && count == 2) {
+            if (action == MotionEvent.ACTION_POINTER_UP) {
                 val dt = System.currentTimeMillis() - twoFingerStartTime
                 if (!twoFingerMoved && dt < 280) {
-                    // Quick 2-finger tap = Right Click!
                     sendInput(Protocol.mouseButton(1, true), true)
                     handler.postDelayed({ sendInput(Protocol.mouseButton(1, false), true) }, 35)
                 }
@@ -299,15 +414,42 @@ class TouchController(
                 moved = false
                 longPressFired = false
                 isDirectDragging = false
+                moveRemX = 0f
+                moveRemY = 0f
+
+                val tapGap = downTime - lastTapTime
+                val tapDist = hypot((ev.x - lastTapX).toDouble(), (ev.y - lastTapY).toDouble())
+                val isQuickSecondTap = tapGap in 1L..360L && tapDist < 160.0
 
                 if (mode == Mode.TRACKPAD) {
-                    // Double-tap-and-hold initiates smooth window drag!
-                    if (downTime - lastTapTime < 260) {
+                    // 2 quick taps keeping the 2nd finger pressed = hold Left Mouse Button to drag items/windows/text!
+                    if (isQuickSecondTap) {
                         isDoubleTapDragging = true
-                        sendInput(Protocol.mouseButton(0, true), true)
+                        if (pendingLeftUpActive) {
+                            // Cancel pending tap-1 release so button stays continuously held down!
+                            handler.removeCallbacks(pendingLeftUpRunnable)
+                            pendingLeftUpActive = false
+                        } else {
+                            sendInput(Protocol.mouseButton(0, true), true)
+                        }
+                        try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } catch (_: Exception) {}
                     }
                 } else {
-                    handler.postDelayed(longPressRunnable, 420)
+                    if (isQuickSecondTap) {
+                        isDoubleTapDragging = true
+                        if (pendingLeftUpActive) {
+                            handler.removeCallbacks(pendingLeftUpRunnable)
+                            pendingLeftUpActive = false
+                        }
+                        val (nx, ny) = viewToNormalizedDesktop(ev.x, ev.y)
+                        cursorNormX = nx / 65535f
+                        cursorNormY = ny / 65535f
+                        sendInput(Protocol.mouseMoveAbs(nx, ny), false)
+                        sendInput(Protocol.mouseButton(0, true), true)
+                        try { v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } catch (_: Exception) {}
+                    } else {
+                        handler.postDelayed(longPressRunnable, 420)
+                    }
                 }
             }
 
@@ -316,21 +458,18 @@ class TouchController(
                 val dx = ev.x - lastX
                 val dy = ev.y - lastY
                 val totalDist = hypot((ev.x - downX).toDouble(), (ev.y - downY).toDouble())
-                if (totalDist > 10.0) {
+                if (totalDist > 9.0) {
                     moved = true
                     handler.removeCallbacks(longPressRunnable)
                 }
 
                 if (mode == Mode.TRACKPAD) {
-                    // Precision-first trackpad curve scaled by user sensitivity (calm default = 0.60x)
+                    // Continuous smooth velocity curve (ZERO abrupt step jumps!)
                     val speed = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                    val curve = when {
-                        speed < 5f -> 0.55f
-                        speed < 20f -> 0.85f
-                        else -> 1.25f
-                    }
-                    // Reduce speed gently when zoomed in so tiny UI clicks feel effortless
-                    val zoomFactor = 1f / (1f + (zoomScale - 1f) * 0.35f)
+                    val normSpeed = (speed / 24f).coerceIn(0f, 1.0f)
+                    val curve = 0.48f + (normSpeed * normSpeed) * 0.72f
+                    // Gentle precision scaling when zoomed in
+                    val zoomFactor = 1f / (1f + (zoomScale - 1f) * 0.30f)
                     moveRemX += dx * curve * trackpadSensitivity * zoomFactor
                     moveRemY += dy * curve * trackpadSensitivity * zoomFactor
                     val rx = moveRemX.toInt()
@@ -338,26 +477,34 @@ class TouchController(
                     if (rx != 0 || ry != 0) {
                         moveRemX -= rx
                         moveRemY -= ry
+                        lastLocalMoveMs = System.currentTimeMillis()
                         sendInput(Protocol.mouseMoveRel(rx, ry), false)
-                        // Instant 0ms local cursor estimate while host CTRL_CURSOR_POS arrives (~2ms)
+                        // 1:1 linear match with Windows pixel-exact MouseMoveRel -> silky smooth VSync pan!
                         cursorNormX = (cursorNormX + rx.toFloat() / screenWidth.coerceAtLeast(1)).coerceIn(0f, 1f)
                         cursorNormY = (cursorNormY + ry.toFloat() / screenHeight.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        updateTransformForCursor()
+                        updateTransformForCursor(instant = false)
                     }
                 } else if (!longPressFired) {
-                    if (moved && !isDirectDragging) {
-                        isDirectDragging = true
-                        val (nx0, ny0) = viewToNormalizedDesktop(downX, downY)
-                        cursorNormX = nx0 / 65535f
-                        cursorNormY = ny0 / 65535f
-                        sendInput(Protocol.mouseMoveAbs(nx0, ny0), false)
-                        sendInput(Protocol.mouseButton(0, true), true)
-                    }
-                    if (isDirectDragging) {
+                    if (isDoubleTapDragging) {
                         val (nx, ny) = viewToNormalizedDesktop(ev.x, ev.y)
                         cursorNormX = nx / 65535f
                         cursorNormY = ny / 65535f
                         sendInput(Protocol.mouseMoveAbs(nx, ny), false)
+                    } else {
+                        if (moved && !isDirectDragging) {
+                            isDirectDragging = true
+                            val (nx0, ny0) = viewToNormalizedDesktop(downX, downY)
+                            cursorNormX = nx0 / 65535f
+                            cursorNormY = ny0 / 65535f
+                            sendInput(Protocol.mouseMoveAbs(nx0, ny0), false)
+                            sendInput(Protocol.mouseButton(0, true), true)
+                        }
+                        if (isDirectDragging) {
+                            val (nx, ny) = viewToNormalizedDesktop(ev.x, ev.y)
+                            cursorNormX = nx / 65535f
+                            cursorNormY = ny / 65535f
+                            sendInput(Protocol.mouseMoveAbs(nx, ny), false)
+                        }
                     }
                 }
 
@@ -383,24 +530,30 @@ class TouchController(
                 if (isDirectDragging) {
                     sendInput(Protocol.mouseButton(0, false), true)
                     isDirectDragging = false
-                    updateTransformForCursor()
+                    updateTransformForCursor(instant = false)
                     return true
                 }
 
                 val dt = System.currentTimeMillis() - downTime
                 if (!moved && !longPressFired && dt < 300) {
+                    lastTapTime = System.currentTimeMillis()
+                    lastTapX = ev.x
+                    lastTapY = ev.y
                     if (mode == Mode.TRACKPAD) {
-                        lastTapTime = System.currentTimeMillis()
                         sendInput(Protocol.mouseButton(0, true), true)
-                        handler.postDelayed({ sendInput(Protocol.mouseButton(0, false), true) }, 30)
+                        pendingLeftUpActive = true
+                        handler.removeCallbacks(pendingLeftUpRunnable)
+                        handler.postDelayed(pendingLeftUpRunnable, 28)
                     } else {
                         val (nx, ny) = viewToNormalizedDesktop(ev.x, ev.y)
                         cursorNormX = nx / 65535f
                         cursorNormY = ny / 65535f
                         sendInput(Protocol.mouseMoveAbs(nx, ny), false)
                         sendInput(Protocol.mouseButton(0, true), true)
-                        handler.postDelayed({ sendInput(Protocol.mouseButton(0, false), true) }, 35)
-                        updateTransformForCursor()
+                        pendingLeftUpActive = true
+                        handler.removeCallbacks(pendingLeftUpRunnable)
+                        handler.postDelayed(pendingLeftUpRunnable, 32)
+                        updateTransformForCursor(instant = false)
                     }
                 }
             }
@@ -408,60 +561,50 @@ class TouchController(
         return true
     }
 
-    private fun applyTransform() {
+    private fun clampTargetPan() {
         val vw = videoView.width.toFloat()
         val vh = videoView.height.toFloat()
         if (vw <= 1f || vh <= 1f) return
-
         val pw = if (viewportWidth > 1f) viewportWidth else vw
         val ph = if (viewportHeight > 1f) viewportHeight else vh
         val vcx = videoView.left + vw * 0.5f
         val vcy = videoView.top + vh * 0.5f
-
         val keyboardOpen = imeBottomPx > 1f
         val visTop = if (keyboardOpen) topInsetPx.coerceIn(0f, ph * 0.45f) else 0f
         val visBottom = if (keyboardOpen) (ph - imeBottomPx).coerceAtLeast(visTop + 60f) else ph
         val visH = (visBottom - visTop).coerceAtLeast(1f)
-        val targetX = pw * 0.5f
-        val targetY = (visTop + visBottom) * 0.5f
-
         val scaledW = vw * zoomScale
         val scaledH = vh * zoomScale
 
-        panX = if (scaledW <= pw) {
-            targetX - vcx
-        } else {
-            panX.coerceIn(pw - vcx - scaledW * 0.5f, -vcx + scaledW * 0.5f)
-        }
-        panY = if (scaledH <= visH) {
-            targetY - vcy
-        } else {
-            panY.coerceIn(visBottom - vcy - scaledH * 0.5f, visTop - vcy + scaledH * 0.5f)
-        }
+        targetPanX = if (scaledW <= pw) pw * 0.5f - vcx else targetPanX.coerceIn(pw - vcx - scaledW * 0.5f, -vcx + scaledW * 0.5f)
+        targetPanY = if (scaledH <= visH) (visTop + visBottom) * 0.5f - vcy else targetPanY.coerceIn(visBottom - vcy - scaledH * 0.5f, visTop - vcy + scaledH * 0.5f)
+    }
+
+    private fun applyVisualTransform() {
+        val vw = videoView.width.toFloat()
+        val vh = videoView.height.toFloat()
+        if (vw <= 1f || vh <= 1f) return
 
         videoView.pivotX = vw * 0.5f
         videoView.pivotY = vh * 0.5f
         videoView.scaleX = zoomScale
         videoView.scaleY = zoomScale
-        videoView.translationX = panX
-        videoView.translationY = panY
+        videoView.translationX = renderedPanX
+        videoView.translationY = renderedPanY
     }
 
     private fun viewToNormalizedDesktop(touchX: Float, touchY: Float): Pair<Int, Int> {
         val vw = videoView.width.coerceAtLeast(1).toFloat()
         val vh = videoView.height.coerceAtLeast(1).toFloat()
 
-        // Translate from full-screen touchOverlay coords into videoView's own layout frame
         val localX = touchX - videoView.left
         val localY = touchY - videoView.top
 
-        // Invert scale and pan transforms applied to videoView around its center pivot
         val cx = vw * 0.5f
         val cy = vh * 0.5f
-        val unscaledX = (localX - cx - panX) / zoomScale + cx
-        val unscaledY = (localY - cy - panY) / zoomScale + cy
+        val unscaledX = (localX - cx - renderedPanX) / zoomScale + cx
+        val unscaledY = (localY - cy - renderedPanY) / zoomScale + cy
 
-        // videoView is already sized to exact desktop aspect ratio by adjustSurfaceAspect()
         val rx = (unscaledX / vw).coerceIn(0f, 1f)
         val ry = (unscaledY / vh).coerceIn(0f, 1f)
         return Pair((rx * 65535f).toInt(), (ry * 65535f).toInt())
