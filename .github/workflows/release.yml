@@ -197,11 +197,40 @@ jobs:
           powershell -ExecutionPolicy Bypass -File windows-host\build.ps1
           Get-Item dist\ZeroDeskHost.exe
 
+      - name: Download cloudflared.exe (bundled in installer)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe" -OutFile dist\cloudflared.exe -UseBasicParsing
+          Get-Item dist\cloudflared.exe
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+
+      - name: Build ZeroDeskSetup.exe (installer)
+        shell: pwsh
+        run: |
+          $tag = ""
+          if ($env:GITHUB_REF -like "refs/tags/v*") { $tag = $env:GITHUB_REF.Substring("refs/tags/".Length) }
+          elseif ("${{ github.event.inputs.release_tag }}") { $tag = "${{ github.event.inputs.release_tag }}" }
+          $ver = if ($tag) { ($tag -replace '^v','') } else { "1.0.0" }
+          $ver = ($ver -replace '[^0-9.].*$','')
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = (Get-Command iscc).Source }
+          & $iscc "/DAppVersion=$ver" "/DDistDir=$PWD\dist" windows-host\installer\ZeroDesk.iss
+          if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o instalador" }
+          Get-Item dist\ZeroDeskSetup.exe
+
       - name: Upload Windows Host Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ZeroDesk-Windows-Host
-          path: dist/ZeroDeskHost.exe
+          path: |
+            dist/ZeroDeskHost.exe
+            dist/ZeroDeskSetup.exe
 
   publish-release:
     name: Publish GitHub Release
@@ -231,23 +260,22 @@ jobs:
           ## ⚡ ZeroDesk ${TAG}
 
           ### 🚀 Novidades
-          - **Modo 4G / CGNAT completo de Android ↔ Android (e Windows → Android):**
-            - Túnel Cloudflare Quick Tunnel (WSS porta 443, sem VPN e sem conta) embutido nativamente no Android (\`arm64-v8a\` + \`armeabi-v7a\`) ao compartilhar a tela!
-            - Suporte a servidor WebSocket RFC 6455 + UPnP IGD automático + Multi-STUN IPv4 + UDP Hole Punching multi-porta no Host Android.
-            - Controle dinâmico de qualidade (60fps / 720p / 4G) no Host Android e suporte a Túnel 4G/CGNAT no Viewer Windows.
+          - **Instalador do Windows (\`ZeroDeskSetup.exe\`):** instala tudo pronto — túnel 4G/CGNAT (Cloudflare) embutido, serviço SYSTEM (UAC + tela de bloqueio), regras de firewall e início automático. Basta instalar e usar em qualquer PC!
+          - **Modo 4G / CGNAT completo de Android ↔ Android (e Windows → Android).**
 
           ### 📦 Downloads
           - **Android:** \`ZeroDesk.apk\` (instale no celular/projetor — atualizações futuras serão detectadas automaticamente pelo app!)
-          - **Windows:** \`ZeroDeskHost.exe\` (execute no PC; inclui serviço SYSTEM para UAC e Túnel 4G/CGNAT)
+          - **Windows (recomendado):** \`ZeroDeskSetup.exe\` — instalador completo, já configurado.
+          - **Windows (portátil):** \`ZeroDeskHost.exe\` — baixa o túnel automaticamente na primeira execução.
 
           Compilado e assinado automaticamente via **GitHub Actions**.
           EOF
 
           REPO="${{ github.repository }}"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe --clobber
+            gh release upload "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe release-assets/ZeroDeskSetup.exe --clobber
           else
-            gh release create "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe \
+            gh release create "$TAG" --repo "$REPO" release-assets/ZeroDesk.apk release-assets/ZeroDeskHost.exe release-assets/ZeroDeskSetup.exe \
               --target "${{ github.sha }}" \
               --title "ZeroDesk ${TAG}" \
               --notes-file release-notes.md

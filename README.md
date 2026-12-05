@@ -15,8 +15,8 @@
     <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Baixar_APK-Android-00E5A0?style=for-the-badge&logo=android&logoColor=071318" height="38" alt="Baixar ZeroDesk.apk" />
   </a>
   &nbsp;
-  <a href="https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDeskHost.exe">
-    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Baixar_EXE-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Baixar ZeroDeskHost.exe" />
+  <a href="https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDeskSetup.exe">
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Baixar_EXE-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Baixar ZeroDeskSetup.exe (instalador)" />
   </a>
   &nbsp;
   <a href="https://github.com/MarkMartinns">
@@ -89,7 +89,7 @@ flowchart LR
 ## 🚀 Como Usar
 
 ### 💻 1. Controlar o Windows pelo Android
-1. Baixe e execute [**`ZeroDeskHost.exe`**](https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDeskHost.exe) no Windows (aceite o Firewall e o privilégio de Administrador para controlar também janelas elevadas).
+1. Baixe e execute o instalador [**`ZeroDeskSetup.exe`**](https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDeskSetup.exe) no Windows. Ele já instala tudo pronto: túnel 4G/CGNAT embutido, serviço com suporte a UAC/tela de bloqueio, regras de firewall e início automático — sem configurar nada. (Versão portátil: `ZeroDeskHost.exe`, que baixa o túnel sozinho na primeira execução.)
 2. Baixe e instale [**`ZeroDesk.apk`**](https://github.com/MarkMartinns/ZeroDesk/releases/latest/download/ZeroDesk.apk) no Android.
 3. No app Android, toque em **Escanear QR Code** (ou toque no notebook encontrado automaticamente no Wi-Fi) para parear e salvar em **Meus Computadores**.
 

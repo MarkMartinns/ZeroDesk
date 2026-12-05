@@ -70,7 +70,15 @@ namespace ZeroDeskHost
 
             if (_cfg.EnableTunnelFallback)
             {
-                StartCloudflaredIfPresent();
+                if (FindCloudflaredPath() != null)
+                {
+                    StartCloudflaredIfPresent();
+                }
+                else
+                {
+                    // Auto-provision cloudflared in background if missing (e.g. standalone run)
+                    DownloadAndStartCloudflaredAsync(msg => { if (_onStatusChanged != null) _onStatusChanged(msg); });
+                }
             }
         }
 
@@ -417,6 +425,12 @@ namespace ZeroDeskHost
             string p1 = Path.Combine(exeDir, "cloudflared.exe");
             if (File.Exists(p1)) return p1;
 
+            string programData = Path.Combine(HostConfig.SharedDataDir, "cloudflared.exe");
+            if (File.Exists(programData)) return programData;
+
+            string progFiles = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ZeroDesk", "cloudflared.exe");
+            if (File.Exists(progFiles)) return progFiles;
+
             string appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZeroDesk", "cloudflared.exe");
             if (File.Exists(appData)) return appData;
 
@@ -472,7 +486,7 @@ namespace ZeroDeskHost
                 try
                 {
                     if (onProgress != null) onProgress("Baixando Cloudflare Tunnel (sem VPN)...");
-                    string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZeroDesk");
+                    string dir = HostConfig.SharedDataDir;
                     if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
                     string target = Path.Combine(dir, "cloudflared.exe");
                     string tmp = target + ".tmp";
